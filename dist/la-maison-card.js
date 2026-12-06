@@ -1,0 +1,672 @@
+/* La maison : carte Home Assistant qui montre la maison en coupe (pièces, lumières, chauffage, caméras, jardin).
+   Aucune dépendance, aucune requête hors de Home Assistant. Tout se règle dans le YAML de la carte :
+   voir le README du dépôt. Licence MIT ; police Caveat sous licence SIL OFL 1.1. */
+const VERSION = "1.0.0";
+// Dossier d'où la carte est chargée (HACS ou /config/www) : la police est cherchée à côté.
+const ICI = new URL(".", import.meta.url).href;
+const DEFAUT = {
+  exterieur: null,
+  soleil: "sun.sun",
+  meteo: null,
+  etage: [],
+  rdc: [],
+  cameras: [],
+  lampes: [],
+  porte: null,
+  repas: null,
+  police_ardoise: ICI + "caveat.woff2",
+  tout_eteindre: "all",
+  alertes: true,
+  decorations: "auto",
+  disposition: "auto",
+  zoom_max: 2.5,
+};
+
+/* Vérifie le YAML et le met sous la forme utilisée par la carte. Une erreur s'affiche en rouge à la place de la carte. */
+function normaliser(cfg) {
+  if (cfg !== undefined && cfg !== null && typeof cfg !== "object") throw new Error("La configuration de la carte est illisible.");
+  const c = { ...DEFAUT, ...(cfg || {}) };
+  const entite = (v, ou) => {
+    if (v === undefined || v === null || v === "") return undefined;
+    if (typeof v !== "string" || !/^[a-z_]+\.[a-z0-9_]+$/.test(v)) throw new Error(`${ou} : « ${v} » n'est pas un identifiant d'entité (exemple : light.salon).`);
+    return v;
+  };
+  const liste = (cle) => {
+    const v = c[cle];
+    if (v === undefined || v === null || v === false) return [];
+    if (!Array.isArray(v)) throw new Error(`« ${cle} » doit être une liste : chaque élément commence par un tiret.`);
+    return v.map((x, i) => {
+      if (!x || typeof x !== "object" || x.nom === undefined || x.nom === "") throw new Error(`${cle}, élément ${i + 1} : il manque « nom ».`);
+      return x;
+    });
+  };
+  const choix = (cle, valeurs) => {
+    if (!valeurs.includes(c[cle])) throw new Error(`« ${cle} » vaut « ${c[cle]} » ; valeurs possibles : ${valeurs.join(", ")}.`);
+    return c[cle];
+  };
+  const piece = (niveau) => (p, i) => {
+    const nom = String(p.nom), ou = `${niveau}, ${nom}`;
+    const medias = c.medias?.[nom] ?? p.medias;
+    if (medias !== undefined && !Array.isArray(medias)) throw new Error(`${ou} : « medias » doit être une liste.`);
+    return {
+      cle: niveau[0] + i, nom,
+      initiale: String(p.initiale ?? nom[0]),
+      photo: p.photo ? String(p.photo) : undefined,
+      clim: entite(p.thermostat, ou),
+      lumiere: entite(p.lumiere, ou),
+      prise: entite(p.prise, ou),
+      page: c.pages?.[nom] ?? (p.page ? String(p.page) : undefined),
+      zones: [].concat(p.zones ?? nom).map(String),
+      medias: medias?.map((m) => entite(m, ou)),
+    };
+  };
+  const eteindre = c.tout_eteindre;
+  if (eteindre !== false && eteindre !== "all") [].concat(eteindre).forEach((e) => entite(e, "tout_eteindre"));
+  const zoom = Number(c.zoom_max);
+  if (!(zoom >= 1)) throw new Error("« zoom_max » doit être un nombre supérieur ou égal à 1.");
+  return {
+    exterieur: entite(c.exterieur, "exterieur"),
+    soleil: entite(c.soleil, "soleil"),
+    meteo: entite(c.meteo, "meteo"),
+    porte: entite(c.porte, "porte"),
+    repas: entite(c.repas === false ? null : c.repas, "repas"),
+    police_ardoise: c.police_ardoise ? String(c.police_ardoise) : null,
+    etage: liste("etage").map(piece("etage")),
+    rdc: liste("rdc").map(piece("rdc")),
+    cameras: liste("cameras").map((x) => ({ nom: String(x.nom), camera: entite(x.camera, `cameras, ${x.nom}`), detecteur: entite(x.detecteur, `cameras, ${x.nom}`) }))
+      .map((x) => { if (!x.camera) throw new Error(`cameras, ${x.nom} : il manque « camera ».`); return x; }),
+    lampes: liste("lampes").map((x) => ({ nom: String(x.nom), lumiere: entite(x.lumiere, `lampes, ${x.nom}`) }))
+      .map((x) => { if (!x.lumiere) throw new Error(`lampes, ${x.nom} : il manque « lumiere ».`); return x; }),
+    tout_eteindre: eteindre,
+    alertes: c.alertes !== false,
+    decorations: c.decorations === true ? "on" : c.decorations === false ? "off" : choix("decorations", ["auto", "on", "off"]),
+    disposition: choix("disposition", ["auto", "portrait", "paysage"]),
+    zoom_max: zoom,
+  };
+}
+
+// État météo de Home Assistant → effets dans le ciel
+const EFFETS = {
+  "partlycloudy": ["nuages-legers"],
+  "cloudy": ["nuages", "couvert"],
+  "fog": ["brouillard", "couvert"],
+  "rainy": ["nuages", "couvert", "pluie"],
+  "pouring": ["nuages", "couvert", "pluie", "averse"],
+  "lightning": ["nuages", "couvert", "orage"],
+  "lightning-rainy": ["nuages", "couvert", "pluie", "orage"],
+  "snowy": ["nuages", "couvert", "neige-tombe"],
+  "snowy-rainy": ["nuages", "couvert", "pluie", "neige-tombe"],
+  "hail": ["nuages", "couvert", "pluie", "averse"],
+  "windy": ["nuages-legers", "vent"],
+  "windy-variant": ["nuages", "vent"],
+};
+const TOUS_EFFETS = [...new Set(Object.values(EFFETS).flat())];
+const MODES = { eco: "Éco", comfort: "Confort", boost: "Boost", frost: "Hors-gel", safety: "Sécurité", none: "Manuel" };
+const AMPOULES = ["#ff5a5a", "#ffd166", "#5ad18a", "#6ab8ff"];
+const ETOILES = [[6, 14], [18, 40], [27, 9], [38, 30], [52, 6], [61, 38], [71, 18], [83, 8], [92, 34], [9, 64], [96, 70], [4, 100], [97, 112], [45, 22]];
+
+const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+const deg = (v) => (v === undefined || v === null || v === "" || isNaN(v) ? "–" : Number(v).toFixed(1).replace(".", ",") + "°");
+
+/* Guirlande suspendue entre deux points du toit, avec une ampoule au creux de chaque boucle. */
+function guirlande(x1, y1, x2, y2, n, decalage) {
+  let fil = `M${x1} ${y1}`, ampoules = "";
+  for (let i = 0; i < n; i++) {
+    const ax = x1 + ((x2 - x1) * i) / n, ay = y1 + ((y2 - y1) * i) / n;
+    const bx = x1 + ((x2 - x1) * (i + 1)) / n, by = y1 + ((y2 - y1) * (i + 1)) / n;
+    const mx = (ax + bx) / 2, my = (ay + by) / 2;
+    fil += ` Q${mx.toFixed(1)} ${(my + 10).toFixed(1)} ${bx.toFixed(1)} ${by.toFixed(1)}`;
+    const c = AMPOULES[(i + decalage) % AMPOULES.length];
+    const retard = (((i + decalage) * 0.61) % 2.4).toFixed(2);
+    ampoules += `<g class="ampoule" style="animation-delay:-${retard}s">
+      <circle cx="${mx.toFixed(1)}" cy="${(my + 6.5).toFixed(1)}" r="6" fill="${c}" opacity="0.3"/>
+      <circle cx="${mx.toFixed(1)}" cy="${(my + 6.5).toFixed(1)}" r="2.8" fill="${c}"/></g>`;
+  }
+  return `<path d="${fil}" fill="none" stroke="#173322" stroke-width="1.2"/>${ampoules}`;
+}
+
+/* Couche de neige qui suit les deux pans du toit, avec un bord inférieur ondulé. */
+function neige() {
+  const bas = [];
+  for (let i = 0; i <= 30; i++) {
+    const x = 366 - (366 * i) / 30;
+    const yToit = x <= 183 ? 66 - (62 * x) / 183 : 4 + (62 * (x - 183)) / 183;
+    bas.push(`${x.toFixed(1)} ${(yToit + (i % 2 ? 7 : 4)).toFixed(1)}`);
+  }
+  return `<g class="neige"><path d="M0 66L183 4L366 66L${bas.join("L")}Z" fill="#f4f7ff"/>
+    <rect x="278" y="3" width="30" height="5" rx="2.5" fill="#f4f7ff"/></g>`;
+}
+
+const LAMPADAIRE = `<svg width="22" height="44" viewBox="0 0 22 44" aria-hidden="true">
+  <circle class="halo" cx="11" cy="9" r="11" fill="#ffd27a" opacity="0.35"/>
+  <rect x="10" y="14" width="2" height="28" fill="#0f231c"/><rect x="6" y="41" width="10" height="3" rx="1" fill="#0f231c"/>
+  <path d="M5 4h12l-2 10H7z" fill="#0f231c"/><path class="lanterne" d="M7 5h8l-1.5 8h-5z"/></svg>`;
+
+const CSS = `
+:host{display:block}
+.page.large{max-width:none;width:860px}
+.large .contenu{display:grid;grid-template-columns:430px 1fr}
+.large .ciel{grid-column:1 / -1}
+.large .toit{grid-column:1}
+.large .murs{grid-column:1;grid-row:3}
+.large .jardin{grid-column:2;grid-row:3;margin-right:12px;border-radius:14px 14px 0 0;padding:12px}
+.large .cameras.trois{grid-template-columns:2fr 1fr;grid-template-rows:auto auto}
+.large .cameras.trois .cam:first-child{grid-row:span 2;aspect-ratio:auto}
+.large .alertes{order:2}
+.large .lampes{order:3;margin-top:auto}
+.sol{display:none}
+.large .sol{display:block;grid-column:1 / -1;grid-row:4;height:14px;background:#1f3d33}
+.page{position:relative;max-width:430px;margin:0 auto;color:#eaf0ff;line-height:1.25;padding-top:12px;overflow:hidden;background:#17264a}
+.fond{position:absolute;inset:0;transition:opacity 2s ease}
+.fond.nuit{background:#17264a}
+.fond.aube{background:linear-gradient(#2b3a72 0,#8e5a7a 90px,#e08a5c 150px,#e08a5c 100%);opacity:0}
+.fond.jour{background:linear-gradient(#3a6db0 0,#6e9dd3 150px,#8db4e0 100%);opacity:0}
+.page.p-aube .fond.aube,.page.p-jour .fond.jour{opacity:1}
+.astre{position:absolute;top:80px;left:26px;width:22px;height:22px;border-radius:11px;transition:opacity 2s,background-color 2s,box-shadow 2s;opacity:0}
+.page.p-jour .soleil{opacity:1;background:#ffe27a;box-shadow:0 0 18px 6px rgba(255,226,122,.45)}
+.page.p-aube .soleil{opacity:1;background:#ffb36b;box-shadow:0 0 16px 6px rgba(255,150,80,.45);top:92px}
+.page.p-nuit .lune{opacity:1;box-shadow:7px -5px 0 0 #f3ecd2}
+.etoile{position:absolute;width:2px;height:2px;border-radius:1px;background:#fff;opacity:0;transition:opacity 2s}
+.page.p-nuit .etoile{opacity:.8;animation:scintille 4s ease-in-out infinite}
+.contenu{position:relative}
+.voile{position:absolute;inset:0;background:#5b6478;opacity:0;transition:opacity 2s}
+.m-couvert .voile{opacity:.45}
+.m-brouillard .voile{opacity:.6;background:#9aa3b5}
+.page.m-couvert .etoile,.page.m-couvert .astre{opacity:0!important}
+.meteo{position:absolute;inset:0;pointer-events:none}
+.nuage{position:absolute;left:0;width:120px;height:44px;opacity:0;transition:opacity 2s;animation:derive 130s linear infinite}
+.nuage path{fill:#e6ecf8}
+.p-nuit .nuage path{fill:#56658c}
+.p-aube .nuage path{fill:#e7b8a6}
+.m-nuages-legers .nuage.n1,.m-nuages-legers .nuage.n3,.m-nuages .nuage{opacity:.9}
+.m-vent .nuage{animation-duration:36s}
+.goutte{position:absolute;top:-30px;width:2px;height:16px;background:rgba(205,222,255,.7);opacity:0;animation:pluie .8s linear infinite}
+.m-pluie .goutte{opacity:1}
+.m-averse .goutte{animation-duration:.5s;background:rgba(215,230,255,.75)}
+.flocon{position:absolute;top:-10px;width:4px;height:4px;border-radius:2px;background:#fff;opacity:0;animation:flocon 7s linear infinite}
+.m-neige-tombe .flocon{opacity:.9}
+.eclair{position:absolute;inset:0;background:#fff;opacity:0;pointer-events:none}
+.m-orage .eclair{animation:eclair 7s infinite}
+@keyframes derive{from{transform:translateX(-130px)}to{transform:translateX(900px)}}
+@keyframes pluie{from{transform:translate(0,0) rotate(12deg)}to{transform:translate(-40px,800px) rotate(12deg)}}
+@keyframes flocon{0%{transform:translate(0,0)}50%{transform:translate(14px,400px)}100%{transform:translate(-4px,800px)}}
+@keyframes eclair{0%,88%,92%,100%{opacity:0}89%{opacity:.55}90.5%{opacity:.15}91%{opacity:.45}}
+button{font:inherit;color:inherit;border:0;cursor:pointer;-webkit-tap-highlight-color:transparent}
+.ciel{position:relative;z-index:1;display:flex;justify-content:space-between;align-items:center;gap:8px;padding:0 12px}
+.temp-ext{font-size:26px;font-weight:700;text-shadow:0 1px 3px rgba(10,20,50,.35)}
+.resume{font-size:13px;color:#e3ebff;text-shadow:0 1px 3px rgba(10,20,50,.45)}
+.off{min-height:44px;padding:0 14px;border-radius:22px;border:1px solid #c3cff0;background:#17264a;font-size:13px;white-space:nowrap;transition:background-color .3s,transform .12s}
+.off.confirmer{background:#c3cff0;color:#17264a}
+.toit{display:block;width:calc(100% - 24px);height:66px;margin:6px 12px 0;overflow:visible}
+.neige{display:none}
+.gel .neige{display:inline}
+.murs{margin:0 12px;background:#e8dfd2;padding:6px;display:flex;flex-direction:column;gap:6px}
+.etage{display:grid;gap:6px}
+.rdc{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px}
+.piece{border-radius:6px;background:#2b3a66;color:#eaf0ff;box-sizing:border-box;transition:background-color .7s ease,color .7s ease,box-shadow .7s ease}
+.piece.allumee.sombre{color:#fff}
+.piece.sombre .rond.on{background:#ffd27a;color:#2b1c02}
+.piece.allumee{background:var(--fond,#ffd27a);color:#1a1000;box-shadow:inset 0 0 22px rgba(255,150,40,var(--halo,.55))}
+.etage .piece{min-height:160px;padding:8px 2px;gap:6px;display:flex;flex-direction:column;align-items:center;justify-content:space-between}
+.rdc .piece{min-height:108px;padding:8px;display:flex;align-items:center;justify-content:space-between;gap:4px}
+.lien,.thermo{background:transparent;padding:0 4px;min-height:44px;display:flex;flex-direction:column}
+.infos{display:flex;flex-direction:column}
+.etage .infos{align-items:center;align-self:stretch}
+.etage .lien,.etage .thermo{align-self:stretch;align-items:center}
+.etage .thermo{justify-content:flex-start}
+.rdc .infos{flex:1;align-self:stretch;justify-content:center;min-width:0}
+.rdc .lien{align-items:flex-start;justify-content:flex-end;padding-bottom:2px;min-height:32px}
+.rdc .thermo{align-items:flex-start;justify-content:flex-start}
+.avatar{flex:none;width:34px;height:34px;border-radius:17px;overflow:hidden;background:#c9d2ea;color:#17264a;display:flex;align-items:center;justify-content:center;font-weight:700;margin-bottom:6px}
+.avatar img{width:100%;height:100%;object-fit:cover}
+div.lien{cursor:default}
+.nom{font-size:12px;font-weight:600}
+.val{display:flex;align-items:center;font-size:28px;font-weight:700;white-space:nowrap}
+.etage .val{font-size:19px}
+.val ha-icon{display:inline-flex;--mdc-icon-size:16px;color:#ff7a2f;transform-origin:50% 90%;animation:flamme 1.1s ease-in-out infinite alternate}
+.boutons{display:flex;flex-direction:column;gap:6px}
+.rond{width:44px;height:44px;border-radius:22px;padding:0;background:#43548a;color:#eaf0ff;display:flex;align-items:center;justify-content:center;transition:background-color .4s,color .4s,transform .12s}
+.rond.on{background:#2b1c02;color:#ffd27a}
+.rond.prise.on{background:#ff9f45;color:#2b1c02}
+.rond:active,.off:active,.cam:active,.lampe:active{transform:scale(.93)}
+.socle{position:relative;height:46px;display:flex;justify-content:center;align-items:flex-end}
+.porte{position:relative;width:30px;height:42px;background:#ffd27a;border-radius:3px 3px 0 0;box-shadow:0 0 0 3px #6b5a48;perspective:90px}
+.porte .battant{position:absolute;inset:0;background:#7a4a30;border-radius:3px 3px 0 0;transform-origin:0 50%;transition:transform 1s ease}
+.porte .battant::after{content:"";position:absolute;right:5px;top:22px;width:4px;height:4px;border-radius:2px;background:#e8c46a}
+.porte.ouverte .battant{transform:rotateY(-62deg)}
+.porte.ouverte{box-shadow:0 0 0 3px #6b5a48,0 0 22px 6px rgba(255,190,90,.6)}
+.jardin{background:#1f3d33;padding:8px 12px 12px;display:flex;flex-direction:column;gap:10px}
+.lampes{display:flex;justify-content:space-between}
+.lampe{background:transparent;min-height:48px;padding:0 6px;display:flex;align-items:flex-end;gap:6px;font-size:12px;color:#cfe3d8}
+.lampe .lanterne{fill:#3b5a4f;transition:fill .6s}
+.lampe .halo{opacity:0;transition:opacity .6s}
+.lampe.on .lanterne{fill:#ffd27a}
+.lampe.on .halo{opacity:.35}
+.cameras{display:grid;gap:8px}
+.cameras.trois{grid-template-columns:repeat(3,minmax(0,1fr))}
+.cam{position:relative;padding:0;background:#0f231c;border-radius:10px;overflow:hidden;aspect-ratio:4/3;transition:transform .12s}
+.cam img{width:100%;height:100%;object-fit:cover;display:block}
+.cam.alerte{box-shadow:0 0 0 3px #ffcf6b;animation:pulse 1.4s ease-in-out infinite}
+.vide{padding:24px 16px;color:#2b1c02;font-size:14px;line-height:1.4;text-align:center}
+.ardoise{display:block;width:100%;box-sizing:border-box;text-align:left;padding:7px 12px 8px;border:4px solid #8a5a32;border-radius:6px;background:#26332d;color:#f1efe6;box-shadow:inset 0 0 14px rgba(0,0,0,.55),0 2px 0 #5e3c20;transition:transform .12s}
+.ardoise[hidden]{display:none}
+.ardoise{font-family:"La Maison Ardoise","Segoe Print","Bradley Hand",cursive;transform:rotate(-.6deg)}
+.ardoise:active{transform:rotate(-.6deg) scale(.98)}
+.ardoise .quand{display:block;font-size:17px;line-height:1.1;color:#c8cdbf}
+.ardoise .plat{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;font-size:24px;font-weight:700;line-height:1.1;text-shadow:0 0 1px rgba(255,255,255,.45),0 0 6px rgba(255,255,255,.12)}
+.large .ardoise{order:-1}
+.alertes{font-size:13px;line-height:18px;color:#ffd58a;text-align:center}
+.fumee{display:none}
+.chauffe .fumee{display:inline}
+.fumee circle{opacity:0;transform-box:fill-box;transform-origin:center;animation:fumee 4.5s ease-out infinite}
+.fumee circle:nth-child(2){animation-delay:1.5s}
+.fumee circle:nth-child(3){animation-delay:3s}
+.ampoule{animation:scintille 2.4s ease-in-out infinite}
+@keyframes flamme{0%{transform:scale(1,1)}50%{transform:scale(.88,1.12)}100%{transform:scale(1.06,.92);opacity:.85}}
+@keyframes fumee{0%{opacity:0;transform:translate(0,0) scale(.6)}15%{opacity:.45}100%{opacity:0;transform:translate(9px,-28px) scale(1.9)}}
+@keyframes scintille{0%,100%{opacity:1}50%{opacity:.3}}
+@keyframes pulse{0%,100%{box-shadow:0 0 0 3px #ffcf6b}50%{box-shadow:0 0 0 3px #ffcf6b,0 0 14px 4px rgba(255,207,107,.7)}}
+.piece{position:relative;user-select:none;-webkit-user-select:none}
+.rond{-webkit-touch-callout:none;touch-action:manipulation}
+.mode{display:inline-block;margin-top:2px;padding:1px 7px;border-radius:9px;border:1px solid currentColor;font-size:11px;font-weight:600;line-height:15px;opacity:.85}
+.mode.securite{background:#ff9f45;border-color:#ff9f45;color:#2b1c02;opacity:1}
+.mode:empty{display:none}
+.piece::after{content:"";position:absolute;inset:0;border-radius:6px;pointer-events:none;background:#6aa8ff;mix-blend-mode:screen;opacity:0;transition:opacity .6s}
+.piece.tele::after{animation:tele 3.2s steps(1) infinite}
+.notes{position:absolute;top:6px;right:54px;width:30px;height:60px;pointer-events:none;display:none}
+.etage .notes{right:6px}
+.piece.musique .notes{display:block}
+.note{position:absolute;bottom:0;left:6px;opacity:0;animation:note 3s ease-out infinite}
+.note:nth-child(2){left:16px;animation-delay:1s}
+.note:nth-child(3){left:2px;animation-delay:2s}
+.feuille{position:absolute;left:0;right:0;bottom:0;z-index:5;background:#0f1a35;border-radius:20px 20px 0 0;padding:16px 16px 24px;display:flex;flex-direction:column;gap:14px;box-shadow:0 -10px 30px rgba(0,0,0,.5);animation:monte .25s ease-out}
+.feuille[hidden]{display:none}
+.f-haut{display:flex;justify-content:space-between;align-items:center;font-size:17px;font-weight:600}
+.f-fermer{min-height:44px;padding:0 16px;border-radius:22px;background:#26375f}
+.f-ligne{display:flex;align-items:center;gap:14px}
+.f-ligne input{flex:1;height:44px;accent-color:#ffd27a}
+.f-val{min-width:56px;text-align:right;font-size:22px;font-weight:700}
+@keyframes tele{0%{opacity:.28}13%{opacity:.46}27%{opacity:.22}41%{opacity:.38}55%{opacity:.30}70%{opacity:.5}84%{opacity:.25}}
+@keyframes note{0%{opacity:0;transform:translate(0,0) rotate(-8deg)}20%{opacity:.9}100%{opacity:0;transform:translate(8px,-44px) rotate(10deg)}}
+@keyframes monte{from{transform:translateY(100%)}to{transform:none}}
+@media (prefers-reduced-motion:reduce){.piece.tele::after{opacity:.2}.piece.musique .note{opacity:.8}}
+@media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}.chauffe .fumee{display:none}}
+`;
+
+class LaMaisonCard extends HTMLElement {
+  setConfig(config) {
+    this._c = normaliser(config);
+    this._parPiece = {};
+    if (this.shadowRoot) {
+      this._construire();
+      if (this._hass) this._render();
+      requestAnimationFrame(() => this._ajuster());
+    }
+  }
+  getCardSize() { return 13; }
+  static getStubConfig() {
+    return {
+      exterieur: "sensor.temperature_exterieure",
+      rdc: [{ nom: "Salon", thermostat: "climate.salon", lumiere: "light.salon" }, { nom: "Cuisine", lumiere: "light.cuisine" }],
+      etage: [{ nom: "Chambre", thermostat: "climate.chambre", lumiere: "light.chambre" }],
+    };
+  }
+
+  set hass(hass) {
+    this._hass = hass;
+    if (!this.shadowRoot) this._init();
+    this._render();
+  }
+
+  connectedCallback() {
+    this._timer = setInterval(() => this._cameras(true), 10000);
+    this._surRedim = () => this._ajuster();
+    window.addEventListener("resize", this._surRedim);
+    this._obs = new ResizeObserver(() => { if (this.clientWidth !== this._largeur) this._ajuster(); });
+    this._obs.observe(this);
+    requestAnimationFrame(() => this._ajuster());
+  }
+  disconnectedCallback() {
+    clearInterval(this._timer);
+    window.removeEventListener("resize", this._surRedim);
+    this._obs?.disconnect();
+  }
+
+  /* Sur grand écran, agrandit la maison entière pour remplir la hauteur visible, sans dépasser la largeur.
+     Sur téléphone, rien ne change. */
+  _ajuster() {
+    const page = this.shadowRoot?.getElementById("page");
+    if (!page || !this.isConnected) return;
+    const w = (this._largeur = this.clientWidth);
+    const haut = this.getBoundingClientRect().top + window.scrollY;
+    const dispo = window.innerHeight - Math.max(haut, 0) - 8;
+    const max = this._c.zoom_max;
+    const choix = this._c.disposition;
+    page.style.zoom = 1;
+    const mesure = (large, largeurNaturelle) => {
+      page.classList.toggle("large", large);
+      return Math.min(max, w / largeurNaturelle, dispo / page.offsetHeight);
+    };
+    const zPortrait = choix === "paysage" ? 0 : mesure(false, 430);
+    const zPaysage = choix === "portrait" || w < 860 ? 0 : mesure(true, 860);
+    const large = zPaysage >= 1 && zPaysage > zPortrait;
+    page.classList.toggle("large", large);
+    const z = large ? zPaysage : zPortrait;
+    page.style.zoom = z > 1.05 ? z.toFixed(3) : 1;
+  }
+
+  _decorations() {
+    const d = this._c.decorations;
+    return d === "on" || (d === "auto" && new Date().getMonth() === 11);
+  }
+
+  _piece(p, etage) {
+    const nom = esc(p.nom);
+    const rond = (id, icone, libelle, classe = "") =>
+      `<button class="rond ${classe}" data-toggle="${id}" aria-label="${libelle}"><ha-icon icon="${icone}"></ha-icon></button>`;
+    const lumiere = p.lumiere ? rond(p.lumiere, "mdi:lightbulb", `Lumière ${nom}`) : "";
+    const prise = p.prise ? rond(p.prise, "mdi:power-plug", `Prise ${nom}`, "prise") : "";
+    const avatar = etage ? `<span class="avatar">${p.photo ? `<img src="${esc(p.photo)}" alt="">` : esc(p.initiale)}</span>` : "";
+    const lien = p.page
+      ? `<button class="lien" data-page="${esc(p.page)}" aria-label="Ouvrir la page ${nom}">${avatar}<span class="nom">${nom}</span></button>`
+      : `<div class="lien">${avatar}<span class="nom">${nom}</span></div>`;
+    const thermo = p.clim
+      ? `<button class="thermo" data-info="${p.clim}" aria-label="Thermostat ${nom}"><span class="val"></span><span class="mode"></span></button>` : "";
+    const notes = `<div class="notes"><svg class="note" width="12" height="16" viewBox="0 0 12 16" aria-hidden="true"><path d="M4 2l7-2v10.5a2.5 2.5 0 1 1-1.5-2.3V3.2L5.5 4.3v8.2A2.5 2.5 0 1 1 4 10.2z" fill="currentColor"/></svg><svg class="note" width="12" height="16" viewBox="0 0 12 16" aria-hidden="true"><path d="M4 2l7-2v10.5a2.5 2.5 0 1 1-1.5-2.3V3.2L5.5 4.3v8.2A2.5 2.5 0 1 1 4 10.2z" fill="currentColor"/></svg><svg class="note" width="12" height="16" viewBox="0 0 12 16" aria-hidden="true"><path d="M4 2l7-2v10.5a2.5 2.5 0 1 1-1.5-2.3V3.2L5.5 4.3v8.2A2.5 2.5 0 1 1 4 10.2z" fill="currentColor"/></svg></div>`;
+    return `<div class="piece" data-piece="${p.cle}">${notes}<div class="infos">${lien}${thermo}</div>
+      ${etage ? `<div style="height:44px">${lumiere}</div>` : `<div class="boutons">${lumiere}${prise}</div>`}</div>`;
+  }
+
+  _init() {
+    const root = this.attachShadow({ mode: "open" });
+    root.addEventListener("click", (ev) => this._click(ev));
+    // Appui long sur une ampoule : curseur d'intensité.
+    const fin = () => clearTimeout(this._long);
+    root.addEventListener("pointerdown", (ev) => {
+      const b = ev.target.closest('.rond[data-toggle^="light."]');
+      if (!b) return;
+      fin();
+      this._long = setTimeout(() => { this._appuiLong = true; this._ouvrirCurseur(b); }, 500);
+    });
+    ["pointerup", "pointercancel", "pointerleave"].forEach((t) => root.addEventListener(t, fin, true));
+    root.addEventListener("contextmenu", (ev) => { if (ev.target.closest(".rond")) ev.preventDefault(); });
+    root.addEventListener("input", (ev) => {
+      if (ev.target.id !== "f-curseur") return;
+      root.getElementById("f-val").textContent = ev.target.value + " %";
+      const maintenant = Date.now();
+      if (maintenant - (this._dernierEnvoi ?? 0) > 300) { this._dernierEnvoi = maintenant; this._envoyerIntensite(); }
+    });
+    root.addEventListener("change", (ev) => { if (ev.target.id === "f-curseur") this._envoyerIntensite(); });
+    this._construire();
+  }
+
+  _construire() {
+    const c = this._c, noel = this._decorations();
+    if (c.police_ardoise && !document.querySelector(`style[data-la-maison-police="${window.CSS.escape(c.police_ardoise)}"]`)) {
+      const st = document.createElement("style");
+      st.dataset.laMaisonPolice = c.police_ardoise;
+      st.textContent = `@font-face{font-family:"La Maison Ardoise";src:url("${c.police_ardoise.replace(/["\\]/g, "")}") format("woff2");font-weight:700;font-display:swap}`;
+      document.head.appendChild(st);
+    }
+    const couronne = noel
+      ? `<circle cx="183" cy="43" r="11" fill="#17264a" stroke="#2f6b3a" stroke-width="5"/>
+         <circle cx="176" cy="36" r="1.6" fill="#ff5a5a"/><circle cx="191" cy="38" r="1.6" fill="#ff5a5a"/><circle cx="179" cy="51" r="1.6" fill="#ff5a5a"/>
+         <path d="M183 53l-6 4v-6zM183 53l6 4v-6z" fill="#d93a3a"/>`
+      : `<circle cx="183" cy="43" r="11" fill="#17264a" stroke="#f0d9c8" stroke-width="3"/>`;
+    const deco = noel ? guirlande(8, 63.3, 176, 6.4, 7, 0) + guirlande(190, 6.4, 358, 63.3, 7, 2) : "";
+    const etoiles = ETOILES.map(([x, y], i) =>
+      `<span class="etoile" style="left:${x}%;top:${y}px;animation-delay:-${(i * 0.7) % 4}s"></span>`).join("");
+    const NUAGE = `<svg viewBox="0 0 120 44" width="100%" height="100%" aria-hidden="true"><path d="M18 42a16 16 0 0 1 2-31 22 22 0 0 1 40-6 18 18 0 0 1 30 10 14 14 0 0 1 12 27z"/></svg>`;
+    const nuages = [[18, 1, 0], [44, 2, 27], [70, 3, 52], [100, 4, 13]].map(([y, n, d]) =>
+      `<div class="nuage n${n}" style="top:${y}px;animation-delay:-${d}s;transform:translateX(${(d * 7) % 400}px)">${NUAGE}</div>`).join("");
+    const gouttes = Array.from({ length: 26 }, (_, i) =>
+      `<span class="goutte" style="left:${(i * 4.1 + 3) % 104}%;animation-delay:-${((i * 0.37) % 0.8).toFixed(2)}s"></span>`).join("");
+    const flocons = Array.from({ length: 22 }, (_, i) =>
+      `<span class="flocon" style="left:${(i * 4.7 + 2) % 100}%;animation-delay:-${((i * 1.31) % 7).toFixed(2)}s"></span>`).join("");
+    const porte = c.porte
+      ? `<div class="socle"><div class="porte" id="porte" role="img" aria-label="Porte d'entrée"><div class="battant"></div></div></div>` : "";
+    const nCam = c.cameras.length;
+    const cameras = nCam ? `<div class="cameras${nCam === 3 ? " trois" : ""}"${nCam === 3 ? "" : ` style="grid-template-columns:repeat(${Math.min(nCam, 3)},minmax(0,1fr))"`}>${c.cameras.map((x) =>
+      `<button class="cam" data-info="${x.camera}" data-cam-btn="${x.camera}" aria-label="Caméra ${esc(x.nom)}"><img data-cam="${x.camera}" alt="${esc(x.nom)}"></button>`).join("")}</div>` : "";
+    const lampes = c.lampes.length ? `<div class="lampes">${c.lampes.map((x) =>
+      `<button class="lampe" data-toggle="${x.lumiere}" aria-label="Lumière ${esc(x.nom)}">${LAMPADAIRE}<span>${esc(x.nom)}</span></button>`).join("")}</div>` : "";
+    const etage = c.etage.length ? `<div class="etage" style="grid-template-columns:repeat(${c.etage.length},minmax(0,1fr))">${c.etage.map((p) => this._piece(p, true)).join("")}</div>` : "";
+    const vide = !c.etage.length && !c.rdc.length
+      ? `<div class="vide">Ajoute tes pièces dans le YAML de la carte, sous <b>etage</b> et <b>rdc</b>. Exemple complet dans la documentation.</div>` : "";
+    const rdc = c.rdc.length ? `<div class="rdc">${c.rdc.map((p) => this._piece(p, false)).join("")}</div>` : "";
+    const root = this.shadowRoot;
+    this._curseurPour = null;
+    root.innerHTML = `<style>${CSS}</style><div class="page p-nuit" id="page">
+      <div class="fond nuit"></div><div class="fond aube"></div><div class="fond jour"></div>
+      ${etoiles}<span class="astre soleil"></span><span class="astre lune"></span>
+      <div class="voile"></div><div class="meteo">${nuages}${gouttes}${flocons}</div><div class="eclair"></div>
+      <div class="contenu">
+      <div class="ciel"><div><div class="temp-ext" id="ext"></div><div class="resume" id="resume"></div></div>
+        ${c.tout_eteindre === false ? "" : `<button class="off" data-off id="off">Tout éteindre</button>`}</div>
+      <svg class="toit" id="toit" viewBox="0 0 366 66" preserveAspectRatio="none" aria-hidden="true">
+        <g class="fumee" fill="#c9d2ea"><circle cx="293" cy="2" r="4"/><circle cx="293" cy="2" r="4"/><circle cx="293" cy="2" r="4"/></g>
+        <rect x="280" y="6" width="26" height="46" fill="#8d4f40"/><path d="M0 66L183 4L366 66Z" fill="#b2604a"/>
+        ${neige()}${couronne}${deco}</svg>
+      <div class="murs">${vide}${etage}${rdc}${porte}</div>
+      <div class="jardin">${c.repas ? `<button class="ardoise" id="ardoise" hidden><span class="quand">Ce soir</span><span class="plat" id="plat"></span></button>` : ""}${lampes}${cameras}
+        ${c.alertes ? `<div class="alertes" id="alertes"></div>` : ""}
+      </div><div class="sol"></div></div>
+      <div class="feuille" id="feuille" hidden role="dialog" aria-labelledby="f-titre">
+        <div class="f-haut"><span id="f-titre"></span><button class="f-fermer" data-fermer>Fermer</button></div>
+        <div class="f-ligne"><input type="range" id="f-curseur" min="1" max="100" aria-label="Intensité"><span class="f-val" id="f-val"></span></div>
+      </div></div>`;
+  }
+
+  _ouvrirCurseur(b) {
+    const r = this.shadowRoot, id = b.dataset.toggle;
+    const pct = this._allume(id) ? Math.max(1, Math.round(this._intensite(id) * 100)) : 50;
+    this._curseurPour = id;
+    r.getElementById("f-titre").textContent = b.getAttribute("aria-label");
+    r.getElementById("f-curseur").value = pct;
+    r.getElementById("f-val").textContent = pct + " %";
+    r.getElementById("feuille").hidden = false;
+    navigator.vibrate?.(15);
+  }
+
+  _envoyerIntensite() {
+    const v = Number(this.shadowRoot.getElementById("f-curseur").value);
+    this._hass.callService("light", "turn_on", { entity_id: this._curseurPour, brightness_pct: v });
+  }
+
+  /* Lecteurs multimédias de la pièce : ceux du YAML, sinon ceux rangés dans la même pièce de Home Assistant. */
+  _medias(p) {
+    if (p.medias) return p.medias;
+    const h = this._hass;
+    if (!h.entities || !h.areas) return [];
+    if (this._cacheRegistre !== h.entities) { this._cacheRegistre = h.entities; this._parPiece = {}; }
+    if (!this._parPiece[p.cle]) {
+      const zones = Object.values(h.areas).filter((a) => p.zones.some((z) => z.toLowerCase() === String(a.name).toLowerCase())).map((a) => a.area_id);
+      this._parPiece[p.cle] = Object.values(h.entities)
+        .filter((e) => e.entity_id.startsWith("media_player.") && zones.includes(e.area_id ?? h.devices?.[e.device_id]?.area_id))
+        .map((e) => e.entity_id);
+    }
+    return this._parPiece[p.cle];
+  }
+
+  _activite(p) {
+    const lecteurs = this._medias(p).map((id) => this._etat(id)).filter(Boolean);
+    const ecran = (s) => ["tv", "receiver"].includes(s.attributes.device_class);
+    const tele = lecteurs.some((s) => ecran(s) && !["off", "standby", "unavailable", "unknown"].includes(s.state));
+    const musique = lecteurs.some((s) => !ecran(s) && s.state === "playing"
+      && !/^tv( audio)?$/i.test(s.attributes.media_title ?? "") && (!tele || s.attributes.media_content_type === "music"));
+    return { tele, musique };
+  }
+
+  _etat(id) { return this._hass.states[id]; }
+  _allume(id) { return !!id && this._etat(id)?.state === "on"; }
+  /* Intensité de 0 à 1 ; une lumière sans variateur compte comme pleine puissance. */
+  _intensite(id) {
+    const b = this._etat(id)?.attributes?.brightness;
+    return b === undefined || b === null ? 1 : Math.max(0, Math.min(1, b / 255));
+  }
+
+  _maj(el, html) { if (el._v !== html) { el._v = html; el.innerHTML = html; } }
+
+  _phase() {
+    const s = this._etat(this._c.soleil);
+    if (!s) return "nuit";
+    const h = Number(s.attributes.elevation);
+    if (isNaN(h)) return s.state === "above_horizon" ? "jour" : "nuit";
+    return h > 6 ? "jour" : h > -6 ? "aube" : "nuit";
+  }
+
+  _alertes() {
+    const out = [];
+    for (const s of Object.values(this._hass.states)) {
+      const a = s.attributes, n = a.friendly_name ?? s.entity_id;
+      if (s.entity_id.startsWith("sensor.")) {
+        if (a.device_class === "battery" && parseFloat(s.state) <= 10) out.push(`Pile ${Math.round(s.state)} % : ${n}`);
+        if (a.device_class === "temperature" && s.state === "unavailable") out.push(`Indisponible : ${n}`);
+      }
+      if (s.entity_id.startsWith("climate.") && a.preset_mode === "safety") out.push(`Mode sécurité : ${n}`);
+    }
+    return out.length ? out.map(esc).join("<br>") : "Rien à surveiller";
+  }
+
+  /* Mise à jour sur place : rien n'est redessiné, donc les transitions et animations restent fluides. */
+  _render() {
+    const r = this.shadowRoot, c = this._c, pieces = [...c.etage, ...c.rdc];
+    const page = r.getElementById("page"), phase = this._phase();
+    ["nuit", "aube", "jour"].forEach((p) => page.classList.toggle("p-" + p, p === phase));
+    const effets = EFFETS[this._etat(c.meteo)?.state] ?? [];
+    TOUS_EFFETS.forEach((e) => page.classList.toggle("m-" + e, effets.includes(e)));
+
+    const ext = this._etat(c.exterieur)?.state;
+    this._maj(r.getElementById("ext"), `${deg(ext)} dehors`);
+    const allumees = pieces.filter((p) => this._allume(p.lumiere)).map((p) => {
+      const i = this._intensite(p.lumiere);
+      return esc(i < 0.99 ? `${p.nom} ${Math.max(1, Math.round(i * 100))} %` : p.nom);
+    });
+    this._maj(r.getElementById("resume"), allumees.length ? "Allumé : " + allumees.join(", ") : "Pièces éteintes");
+    const off = r.getElementById("off");
+    if (off) {
+      this._maj(off, this._confirmer ? "Confirmer ?" : "Tout éteindre");
+      off.classList.toggle("confirmer", !!this._confirmer);
+    }
+
+    let chauffe = false;
+    for (const p of pieces) {
+      const el = r.querySelector(`[data-piece="${p.cle}"]`);
+      const a = this._etat(p.clim)?.attributes ?? {};
+      const flamme = a.hvac_action === "heating";
+      chauffe ||= flamme;
+      const allume = this._allume(p.lumiere);
+      el.classList.toggle("allumee", allume);
+      const { tele, musique } = this._activite(p);
+      el.classList.toggle("tele", tele);
+      el.classList.toggle("musique", musique);
+      const m = el.querySelector(".mode");
+      if (m) {
+        this._maj(m, this._etat(p.clim)?.state === "off" ? "Arrêt" : (MODES[a.preset_mode] ?? ""));
+        m.classList.toggle("securite", a.preset_mode === "safety");
+      }
+      if (p.page) el.querySelector(".lien").setAttribute("aria-label", `Ouvrir la page ${p.nom}${tele ? ", télé allumée" : ""}${musique ? ", musique en cours" : ""}`);
+      if (allume) {
+        // De la braise sombre (très faible) au jaune vif (pleine puissance).
+        const t = Math.pow(this._intensite(p.lumiere), 0.8);
+        const c = [[70, 44, 22], [255, 210, 122]].reduce((a, b) => a.map((v, k) => Math.round(v + (b[k] - v) * t)));
+        el.style.setProperty("--fond", `rgb(${c.join(",")})`);
+        el.style.setProperty("--halo", (0.04 + 0.56 * t).toFixed(2));
+        // Texte clair sur fond sombre, foncé sur fond clair : on bascule là où les deux se lisent aussi bien.
+        const lum = c.map((v) => { v /= 255; return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; });
+        el.classList.toggle("sombre", 0.2126 * lum[0] + 0.7152 * lum[1] + 0.0722 * lum[2] < 0.19);
+      } else el.classList.remove("sombre");
+      const val = el.querySelector(".val");
+      if (val) this._maj(val, deg(a.current_temperature) + (flamme ? '<ha-icon icon="mdi:fire" aria-label="Chauffe"></ha-icon>' : ""));
+    }
+    r.querySelectorAll("[data-toggle]").forEach((b) => {
+      const on = this._allume(b.dataset.toggle);
+      b.classList.toggle("on", on);
+      b.setAttribute("aria-pressed", on);
+    });
+    const toit = r.getElementById("toit");
+    toit.classList.toggle("chauffe", chauffe);
+    toit.classList.toggle("gel", ext !== undefined && !isNaN(parseFloat(ext)) && parseFloat(ext) <= 0);
+
+    for (const x of c.cameras) {
+      const b = r.querySelector(`[data-cam-btn="${x.camera}"]`), mvt = this._allume(x.detecteur);
+      b.classList.toggle("alerte", mvt);
+      b.setAttribute("aria-label", `Caméra ${x.nom}${mvt ? ", mouvement détecté" : ""}`);
+    }
+    const porte = r.getElementById("porte");
+    if (porte) {
+      const ouverte = this._allume(c.porte);
+      porte.classList.toggle("ouverte", ouverte);
+      porte.setAttribute("aria-label", `Porte d'entrée ${ouverte ? "ouverte" : "fermée"}`);
+    }
+    const ardoise = r.getElementById("ardoise");
+    if (ardoise) {
+      const s = this._etat(c.repas), plat = String(s?.state ?? "").trim();
+      const vide = !plat || ["unknown", "unavailable", "none", "rien", "(rien)", "-"].includes(plat.toLowerCase());
+      ardoise.hidden = vide;
+      if (!vide) {
+        this._maj(r.getElementById("plat"), esc(plat));
+        const lien = s.attributes.url ?? s.attributes.lien ?? s.attributes.link;
+        ardoise.dataset.lien = typeof lien === "string" ? lien : "";
+        ardoise.setAttribute("aria-label", `Repas de ce soir : ${plat}${lien ? ", ouvrir la recette" : ""}`);
+      }
+    }
+    const alertes = r.getElementById("alertes");
+    if (alertes) this._maj(alertes, this._alertes());
+    this._cameras(false);
+  }
+
+  _cameras(rafraichir) {
+    if (!this._hass || !this.shadowRoot) return;
+    this.shadowRoot.querySelectorAll("img[data-cam]").forEach((img) => {
+      const url = this._etat(img.dataset.cam)?.attributes.entity_picture;
+      if (!url || (!rafraichir && img.dataset.base === url)) return;
+      img.dataset.base = url;
+      // Une image qui ne charge pas (caméra hors ligne) est masquée plutôt qu'affichée cassée.
+      img.onload = () => { img.style.visibility = "visible"; };
+      img.onerror = () => { img.style.visibility = "hidden"; };
+      img.src = this._hass.hassUrl(url + (url.includes("?") ? "&" : "?") + "t=" + Date.now());
+    });
+  }
+
+  _click(ev) {
+    const b = ev.target.closest("button");
+    if (!b) return;
+    if (this._appuiLong) { this._appuiLong = false; return; }
+    if (b.id === "ardoise") {
+      const lien = b.dataset.lien;
+      if (/^https?:\/\//.test(lien)) window.open(lien, "_blank", "noopener");
+      else if (lien?.startsWith("/")) {
+        history.pushState(null, "", lien);
+        window.dispatchEvent(new CustomEvent("location-changed", { detail: { replace: false } }));
+      } else this.dispatchEvent(new CustomEvent("hass-more-info", { detail: { entityId: this._c.repas }, bubbles: true, composed: true }));
+      return;
+    }
+    if (b.hasAttribute("data-fermer")) { this.shadowRoot.getElementById("feuille").hidden = true; return; }
+    if (b.dataset.toggle) {
+      this._hass.callService("homeassistant", "toggle", { entity_id: b.dataset.toggle });
+    } else if (b.dataset.page) {
+      history.pushState(null, "", b.dataset.page);
+      window.dispatchEvent(new CustomEvent("location-changed", { detail: { replace: false } }));
+    } else if (b.dataset.info) {
+      this.dispatchEvent(new CustomEvent("hass-more-info", { detail: { entityId: b.dataset.info }, bubbles: true, composed: true }));
+    } else if (b.hasAttribute("data-off")) {
+      clearTimeout(this._delai);
+      if (this._confirmer) {
+        this._confirmer = false;
+        this._hass.callService("light", "turn_off", { entity_id: this._c.tout_eteindre });
+      } else {
+        this._confirmer = true;
+        this._delai = setTimeout(() => { this._confirmer = false; this._render(); }, 4000);
+      }
+      this._render();
+    }
+  }
+}
+
+if (!customElements.get("la-maison-card")) customElements.define("la-maison-card", LaMaisonCard);
+window.customCards = window.customCards || [];
+console.info(`%c LA-MAISON-CARD %c ${VERSION} `, "background:#17264a;color:#ffd27a;font-weight:700", "background:#ffd27a;color:#17264a");
+if (!window.customCards.some((x) => x.type === "la-maison-card")) {
+  window.customCards.push({ type: "la-maison-card", name: "La maison", description: "La maison en coupe : pièces, lumières, chauffage, caméras et jardin." });
+}
