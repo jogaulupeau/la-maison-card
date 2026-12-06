@@ -1,7 +1,7 @@
 /* La maison : carte Home Assistant qui montre la maison en coupe (pièces, lumières, chauffage, caméras, jardin).
    Aucune dépendance, aucune requête hors de Home Assistant. Tout se règle dans le YAML de la carte :
    voir le README du dépôt. Licence MIT ; police Caveat sous licence SIL OFL 1.1. */
-const VERSION = "1.0.0";
+const VERSION = "1.1.0";
 // Dossier d'où la carte est chargée (HACS ou /config/www) : la police est cherchée à côté.
 const ICI = new URL(".", import.meta.url).href;
 const DEFAUT = {
@@ -14,6 +14,7 @@ const DEFAUT = {
   lampes: [],
   porte: null,
   repas: null,
+  ardoise: "auto",
   police_ardoise: ICI + "caveat.woff2",
   tout_eteindre: "all",
   alertes: true,
@@ -71,6 +72,7 @@ function normaliser(cfg) {
     porte: entite(c.porte, "porte"),
     repas: entite(c.repas === false ? null : c.repas, "repas"),
     police_ardoise: c.police_ardoise ? String(c.police_ardoise) : null,
+    ardoise: choix("ardoise", ["auto", "haut", "bas", "panneau"]),
     etage: liste("etage").map(piece("etage")),
     rdc: liste("rdc").map(piece("rdc")),
     cameras: liste("cameras").map((x) => ({ nom: String(x.nom), camera: entite(x.camera, `cameras, ${x.nom}`), detecteur: entite(x.detecteur, `cameras, ${x.nom}`) }))
@@ -255,6 +257,22 @@ div.lien{cursor:default}
 .ardoise .quand{display:block;font-size:17px;line-height:1.1;color:#c8cdbf}
 .ardoise .plat{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;font-size:24px;font-weight:700;line-height:1.1;text-shadow:0 0 1px rgba(255,255,255,.45),0 0 6px rgba(255,255,255,.12)}
 .large .ardoise{order:-1}
+.ardoise.bas{order:1}
+.jardin .alertes{order:2}
+.feuille.craie .f-fermer{background:#3b4a42;color:#f1efe6;font-family:inherit;font-size:18px}
+.lampes{align-items:flex-end;gap:8px}
+.panneau{flex:1;min-width:0;display:flex;flex-direction:column;align-items:center;background:transparent;padding:0;font-family:"La Maison Ardoise","Segoe Print","Bradley Hand",cursive;transition:transform .12s}
+.panneau[hidden]{display:none}
+.panneau:active{transform:scale(.96)}
+.panneau .tableau{max-width:100%;box-sizing:border-box;padding:3px 10px 4px;border:3px solid #8a5a32;border-radius:5px;background:#26332d;color:#f1efe6;box-shadow:inset 0 0 10px rgba(0,0,0,.55);transform:rotate(-1.5deg);text-align:center}
+.panneau .quand{display:block;font-size:13px;line-height:1;color:#c8cdbf}
+.panneau .plat{display:block;font-size:19px;font-weight:700;line-height:1.15;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;text-shadow:0 0 1px rgba(255,255,255,.45)}
+.panneau .pied{width:6px;height:14px;background:#6b4526}
+.feuille.craie{background:#26332d;border-top:6px solid #8a5a32;font-family:"La Maison Ardoise","Segoe Print","Bradley Hand",cursive;color:#f1efe6}
+.feuille.craie .f-haut{font-size:20px;color:#c8cdbf}
+.f-plat{font-size:30px;font-weight:700;line-height:1.15;text-shadow:0 0 1px rgba(255,255,255,.45),0 0 8px rgba(255,255,255,.12)}
+.f-recette{align-self:flex-start;min-height:44px;padding:0 18px;border-radius:22px;background:#f1efe6;color:#26332d;font-family:inherit;font-size:20px;font-weight:700}
+.f-recette[hidden]{display:none}
 .alertes{font-size:13px;line-height:18px;color:#ffd58a;text-align:center}
 .fumee{display:none}
 .chauffe .fumee{display:inline}
@@ -345,12 +363,14 @@ class LaMaisonCard extends HTMLElement {
     page.style.zoom = 1;
     const mesure = (large, largeurNaturelle) => {
       page.classList.toggle("large", large);
+      this._placerRepas();
       return Math.min(max, w / largeurNaturelle, dispo / page.offsetHeight);
     };
     const zPortrait = choix === "paysage" ? 0 : mesure(false, 430);
     const zPaysage = choix === "portrait" || w < 860 ? 0 : mesure(true, 860);
     const large = zPaysage >= 1 && zPaysage > zPortrait;
     page.classList.toggle("large", large);
+    this._placerRepas();
     const z = large ? zPaysage : zPortrait;
     page.style.zoom = z > 1.05 ? z.toFixed(3) : 1;
   }
@@ -428,8 +448,10 @@ class LaMaisonCard extends HTMLElement {
     const nCam = c.cameras.length;
     const cameras = nCam ? `<div class="cameras${nCam === 3 ? " trois" : ""}"${nCam === 3 ? "" : ` style="grid-template-columns:repeat(${Math.min(nCam, 3)},minmax(0,1fr))"`}>${c.cameras.map((x) =>
       `<button class="cam" data-info="${x.camera}" data-cam-btn="${x.camera}" aria-label="Caméra ${esc(x.nom)}"><img data-cam="${x.camera}" alt="${esc(x.nom)}"></button>`).join("")}</div>` : "";
-    const lampes = c.lampes.length ? `<div class="lampes">${c.lampes.map((x) =>
-      `<button class="lampe" data-toggle="${x.lumiere}" aria-label="Lumière ${esc(x.nom)}">${LAMPADAIRE}<span>${esc(x.nom)}</span></button>`).join("")}</div>` : "";
+    const lampe = (x) => `<button class="lampe" data-toggle="${x.lumiere}" aria-label="Lumière ${esc(x.nom)}">${LAMPADAIRE}<span>${esc(x.nom)}</span></button>`;
+    const panneau = c.repas ? `<button class="panneau" id="panneau" hidden><span class="tableau"><span class="quand">Ce soir</span><span class="plat" id="plat-court"></span></span><span class="pied"></span></button>` : "";
+    const moitie = Math.ceil(c.lampes.length / 2);
+    const lampes = c.lampes.length || panneau ? `<div class="lampes">${c.lampes.slice(0, moitie).map(lampe).join("")}${panneau}${c.lampes.slice(moitie).map(lampe).join("")}</div>` : "";
     const etage = c.etage.length ? `<div class="etage" style="grid-template-columns:repeat(${c.etage.length},minmax(0,1fr))">${c.etage.map((p) => this._piece(p, true)).join("")}</div>` : "";
     const vide = !c.etage.length && !c.rdc.length
       ? `<div class="vide">Ajoute tes pièces dans le YAML de la carte, sous <b>etage</b> et <b>rdc</b>. Exemple complet dans la documentation.</div>` : "";
@@ -451,6 +473,11 @@ class LaMaisonCard extends HTMLElement {
       <div class="jardin">${c.repas ? `<button class="ardoise" id="ardoise" hidden><span class="quand">Ce soir</span><span class="plat" id="plat"></span></button>` : ""}${lampes}${cameras}
         ${c.alertes ? `<div class="alertes" id="alertes"></div>` : ""}
       </div><div class="sol"></div></div>
+      <div class="feuille craie" id="feuille-repas" hidden role="dialog" aria-label="Repas de ce soir">
+        <div class="f-haut"><span>Ce soir</span><button class="f-fermer" data-fermer>Fermer</button></div>
+        <div class="f-plat" id="f-plat"></div>
+        <button class="f-recette" id="f-recette" hidden>Voir la recette</button>
+      </div>
       <div class="feuille" id="feuille" hidden role="dialog" aria-labelledby="f-titre">
         <div class="f-haut"><span id="f-titre"></span><button class="f-fermer" data-fermer>Fermer</button></div>
         <div class="f-ligne"><input type="range" id="f-curseur" min="1" max="100" aria-label="Intensité"><span class="f-val" id="f-val"></span></div>
@@ -466,6 +493,26 @@ class LaMaisonCard extends HTMLElement {
     r.getElementById("f-val").textContent = pct + " %";
     r.getElementById("feuille").hidden = false;
     navigator.vibrate?.(15);
+  }
+
+  /* auto : grande ardoise sur grand écran, panneau compact sur téléphone. */
+  _placerRepas() {
+    const r = this.shadowRoot, ardoise = r?.getElementById("ardoise"), panneau = r?.getElementById("panneau");
+    if (!ardoise) return;
+    const large = r.getElementById("page").classList.contains("large");
+    const mode = this._c.ardoise === "auto" ? (large ? "haut" : "panneau") : this._c.ardoise;
+    ardoise.hidden = !this._repas || mode === "panneau";
+    ardoise.classList.toggle("bas", mode === "bas");
+    panneau.hidden = !this._repas || mode !== "panneau";
+  }
+
+  _ouvrirRecette() {
+    const lien = this._repas?.lien;
+    if (/^https?:\/\//.test(lien)) window.open(lien, "_blank", "noopener");
+    else if (lien?.startsWith("/")) {
+      history.pushState(null, "", lien);
+      window.dispatchEvent(new CustomEvent("location-changed", { detail: { replace: false } }));
+    } else this.dispatchEvent(new CustomEvent("hass-more-info", { detail: { entityId: this._c.repas }, bubbles: true, composed: true }));
   }
 
   _envoyerIntensite() {
@@ -599,16 +646,19 @@ class LaMaisonCard extends HTMLElement {
       porte.classList.toggle("ouverte", ouverte);
       porte.setAttribute("aria-label", `Porte d'entrée ${ouverte ? "ouverte" : "fermée"}`);
     }
-    const ardoise = r.getElementById("ardoise");
+    const ardoise = r.getElementById("ardoise"), panneau = r.getElementById("panneau");
     if (ardoise) {
       const s = this._etat(c.repas), plat = String(s?.state ?? "").trim();
       const vide = !plat || ["unknown", "unavailable", "none", "rien", "(rien)", "-"].includes(plat.toLowerCase());
-      ardoise.hidden = vide;
+      const lien = vide ? "" : s.attributes.url ?? s.attributes.lien ?? s.attributes.link;
+      this._repas = vide ? null : { plat, lien: typeof lien === "string" ? lien : "" };
+      this._placerRepas();
       if (!vide) {
         this._maj(r.getElementById("plat"), esc(plat));
-        const lien = s.attributes.url ?? s.attributes.lien ?? s.attributes.link;
-        ardoise.dataset.lien = typeof lien === "string" ? lien : "";
-        ardoise.setAttribute("aria-label", `Repas de ce soir : ${plat}${lien ? ", ouvrir la recette" : ""}`);
+        this._maj(r.getElementById("plat-court"), esc(plat));
+        const aria = `Repas de ce soir : ${plat}`;
+        ardoise.setAttribute("aria-label", aria + (this._repas.lien ? ", ouvrir la recette" : ""));
+        panneau.setAttribute("aria-label", aria + ", afficher en grand");
       }
     }
     const alertes = r.getElementById("alertes");
@@ -633,16 +683,15 @@ class LaMaisonCard extends HTMLElement {
     const b = ev.target.closest("button");
     if (!b) return;
     if (this._appuiLong) { this._appuiLong = false; return; }
-    if (b.id === "ardoise") {
-      const lien = b.dataset.lien;
-      if (/^https?:\/\//.test(lien)) window.open(lien, "_blank", "noopener");
-      else if (lien?.startsWith("/")) {
-        history.pushState(null, "", lien);
-        window.dispatchEvent(new CustomEvent("location-changed", { detail: { replace: false } }));
-      } else this.dispatchEvent(new CustomEvent("hass-more-info", { detail: { entityId: this._c.repas }, bubbles: true, composed: true }));
+    if (b.id === "ardoise" || b.id === "f-recette") { this._ouvrirRecette(); return; }
+    if (b.id === "panneau") {
+      const f = this.shadowRoot.getElementById("feuille-repas");
+      this.shadowRoot.getElementById("f-plat").textContent = this._repas?.plat ?? "";
+      this.shadowRoot.getElementById("f-recette").hidden = !this._repas?.lien;
+      f.hidden = false;
       return;
     }
-    if (b.hasAttribute("data-fermer")) { this.shadowRoot.getElementById("feuille").hidden = true; return; }
+    if (b.hasAttribute("data-fermer")) { b.closest(".feuille").hidden = true; return; }
     if (b.dataset.toggle) {
       this._hass.callService("homeassistant", "toggle", { entity_id: b.dataset.toggle });
     } else if (b.dataset.page) {

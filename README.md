@@ -17,7 +17,7 @@ Aucune dépendance, aucune requête hors de Home Assistant.
 - **Nom de la pièce** : un appui ouvre la page de la pièce, si tu en indiques une.
 - **Télé et musique** : une lueur bleutée quand une télé est allumée, des notes quand une enceinte joue. La carte trouve seule les lecteurs rangés dans chaque pièce de Home Assistant.
 - **Ciel** : jour, aube et nuit étoilée, nuages, pluie, neige, orage, brouillard. Le toit se couvre de neige quand il gèle, et la cheminée fume quand une pièce chauffe.
-- **Jardin** : caméras qui pulsent quand un détecteur se déclenche, lampadaires, ardoise « Ce soir » pour le repas.
+- **Jardin** : caméras qui pulsent quand un détecteur se déclenche, lampadaires, et le repas du soir : un petit panneau d'ardoise entre les lampadaires sur téléphone (un appui l'affiche en grand), une grande ardoise sur PC et tablette.
 - **Décembre** : guirlande sur le toit et couronne.
 - **Grand écran** : sur PC ou tablette, la carte s'agrandit et place le jardin à droite de la maison.
 - **« Tout éteindre »** demande un second appui pour confirmer.
@@ -68,6 +68,7 @@ exterieur: sensor.temperature_exterieure   # température « dehors », neige su
 soleil: sun.sun                            # jour, aube et nuit
 meteo: weather.maison                      # nuages, pluie, neige, orage, brouillard
 repas: sensor.menu_du_soir                 # ardoise « Ce soir »
+ardoise: auto                              # auto, panneau, haut ou bas
 
 etage:          # côte à côte sous le toit ; 4 tient bien sur un téléphone
   - nom: Léa
@@ -112,6 +113,7 @@ zoom_max: 2.5                       # 1 pour ne jamais agrandir
 | `soleil` | `sun.sun` | Jour, aube et nuit |
 | `meteo` | aucun | Entité `weather` qui anime le ciel |
 | `repas` | aucun | Capteur dont la valeur s'affiche sur l'ardoise. S'il a un attribut `url`, un appui ouvre ce lien |
+| `ardoise` | `auto` | Où montrer le repas : `panneau` (petit panneau entre les lampadaires, un appui l'agrandit), `haut` ou `bas` du jardin (grande ardoise). `auto` : panneau sur téléphone, grande ardoise en haut sur grand écran |
 | `porte` | aucun | Capteur d'ouverture de la porte d'entrée |
 | `tout_eteindre` | `all` | Lumières coupées par le bouton, ou `false` |
 | `alertes` | `true` | Liste « À surveiller » : piles faibles, sondes indisponibles, thermostats en sécurité |
