@@ -15,6 +15,7 @@ Aucune dépendance, aucune requête hors de Home Assistant.
 - **Ampoule** : un appui allume ou éteint, un appui long ouvre un curseur d'intensité.
 - **Température** : un appui ouvre le thermostat. Une flamme vacille quand la pièce chauffe, et une étiquette indique le mode (Éco, Confort, Hors-gel, Sécurité…).
 - **Nom de la pièce** : un appui ouvre la page de la pièce, si tu en indiques une.
+- **Présence** : sous le prénom, « À la maison », le nom de la zone (école, sport…) ou « Absent », d'après un suivi de position (Family Link, application mobile…).
 - **Télé et musique** : une lueur bleutée quand une télé est allumée, des notes quand une enceinte joue. La carte trouve seule les lecteurs rangés dans chaque pièce de Home Assistant.
 - **Ciel** : jour, aube et nuit étoilée, nuages, pluie, neige, orage, brouillard. Le toit se couvre de neige quand il gèle, et la cheminée fume quand une pièce chauffe.
 - **Jardin** : caméras qui pulsent quand un détecteur se déclenche, lampadaires, et le repas du soir : un petit panneau d'ardoise entre les lampadaires sur téléphone (un appui l'affiche en grand), une grande ardoise sur PC et tablette.
@@ -75,6 +76,7 @@ etage:          # côte à côte sous le toit ; 4 tient bien sur un téléphone
     thermostat: climate.lea
     page: /maison/lea
     photo: /local/photos/lea.jpg
+    localisation: device_tracker.lea_family_link
   - nom: Bureau
     lumiere: light.bureau
 
@@ -132,6 +134,7 @@ Seul `nom` est obligatoire.
 | `thermostat` | Entité `climate` : température, flamme, mode ; un appui ouvre le thermostat |
 | `lumiere` | Ampoule de la pièce |
 | `prise` | Bouton prise (rez-de-chaussée) |
+| `localisation` | Suivi de position (`device_tracker`, `person`…) : « À la maison », le nom de la zone ou « Absent » sous le prénom ; un appui ouvre la carte |
 | `page` | Page ouverte par un appui sur le nom |
 | `zones` | Pièces Home Assistant où chercher télé et enceintes (par défaut : le nom) |
 | `medias` | Liste de lecteurs, si la détection par pièce ne convient pas |

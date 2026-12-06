@@ -1,7 +1,7 @@
 /* La maison : carte Home Assistant qui montre la maison en coupe (pièces, lumières, chauffage, caméras, jardin).
    Aucune dépendance, aucune requête hors de Home Assistant. Tout se règle dans le YAML de la carte :
    voir le README du dépôt. Licence MIT ; police Caveat sous licence SIL OFL 1.1. */
-const VERSION = "1.1.0";
+const VERSION = "1.2.0";
 // Dossier d'où la carte est chargée (HACS ou /config/www) : la police est cherchée à côté.
 const ICI = new URL(".", import.meta.url).href;
 const DEFAUT = {
@@ -56,6 +56,7 @@ function normaliser(cfg) {
       clim: entite(p.thermostat, ou),
       lumiere: entite(p.lumiere, ou),
       prise: entite(p.prise, ou),
+      localisation: entite(p.localisation, ou),
       page: c.pages?.[nom] ?? (p.page ? String(p.page) : undefined),
       zones: [].concat(p.zones ?? nom).map(String),
       medias: medias?.map((m) => entite(m, ou)),
@@ -250,6 +251,14 @@ div.lien{cursor:default}
 .cam img{width:100%;height:100%;object-fit:cover;display:block}
 .cam.alerte{box-shadow:0 0 0 3px #ffcf6b;animation:pulse 1.4s ease-in-out infinite}
 .vide{padding:24px 16px;color:#2b1c02;font-size:14px;line-height:1.4;text-align:center}
+.ou{display:flex;align-items:center;justify-content:center;gap:4px;max-width:100%;min-height:28px;margin-top:-2px;padding:0 4px;border:0;background:transparent;font-size:11px;font-weight:600;line-height:1.2}
+.ou[hidden]{display:none}
+.ou .point{flex:none;width:8px;height:8px;border-radius:4px;background:currentColor;opacity:.5}
+.ou.maison .point{background:#3fbf6f;opacity:1;box-shadow:0 0 0 2px rgba(63,191,111,.3)}
+.ou .lieu{min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.rdc .ou{justify-content:flex-start;margin:0;padding:0 4px}
+.avatar{transition:opacity .4s,filter .4s}
+.piece.absent .avatar{opacity:.55;filter:grayscale(1)}
 .ardoise{display:block;width:100%;box-sizing:border-box;text-align:left;padding:7px 12px 8px;border:4px solid #8a5a32;border-radius:6px;background:#26332d;color:#f1efe6;box-shadow:inset 0 0 14px rgba(0,0,0,.55),0 2px 0 #5e3c20;transition:transform .12s}
 .ardoise[hidden]{display:none}
 .ardoise{font-family:"La Maison Ardoise","Segoe Print","Bradley Hand",cursive;transform:rotate(-.6deg)}
@@ -393,7 +402,9 @@ class LaMaisonCard extends HTMLElement {
     const thermo = p.clim
       ? `<button class="thermo" data-info="${p.clim}" aria-label="Thermostat ${nom}"><span class="val"></span><span class="mode"></span></button>` : "";
     const notes = `<div class="notes"><svg class="note" width="12" height="16" viewBox="0 0 12 16" aria-hidden="true"><path d="M4 2l7-2v10.5a2.5 2.5 0 1 1-1.5-2.3V3.2L5.5 4.3v8.2A2.5 2.5 0 1 1 4 10.2z" fill="currentColor"/></svg><svg class="note" width="12" height="16" viewBox="0 0 12 16" aria-hidden="true"><path d="M4 2l7-2v10.5a2.5 2.5 0 1 1-1.5-2.3V3.2L5.5 4.3v8.2A2.5 2.5 0 1 1 4 10.2z" fill="currentColor"/></svg><svg class="note" width="12" height="16" viewBox="0 0 12 16" aria-hidden="true"><path d="M4 2l7-2v10.5a2.5 2.5 0 1 1-1.5-2.3V3.2L5.5 4.3v8.2A2.5 2.5 0 1 1 4 10.2z" fill="currentColor"/></svg></div>`;
-    return `<div class="piece" data-piece="${p.cle}">${notes}<div class="infos">${lien}${thermo}</div>
+    const ou = p.localisation
+      ? `<button class="ou" data-info="${p.localisation}" hidden><span class="point"></span><span class="lieu"></span></button>` : "";
+    return `<div class="piece" data-piece="${p.cle}">${notes}<div class="infos">${lien}${ou}${thermo}</div>
       ${etage ? `<div style="height:44px">${lumiere}</div>` : `<div class="boutons">${lumiere}${prise}</div>`}</div>`;
   }
 
@@ -607,6 +618,19 @@ class LaMaisonCard extends HTMLElement {
       const { tele, musique } = this._activite(p);
       el.classList.toggle("tele", tele);
       el.classList.toggle("musique", musique);
+      const ou = el.querySelector(".ou");
+      if (ou) {
+        const t = this._etat(p.localisation), etat = t?.state;
+        const connu = etat && !["unknown", "unavailable"].includes(etat);
+        const maison = etat === "home";
+        const lieu = !connu ? "" : maison ? "À la maison" : etat === "not_home"
+          ? String(t.attributes.place ?? t.attributes.saved_place ?? t.attributes.location_name ?? "Absent") : etat;
+        ou.hidden = !connu;
+        ou.classList.toggle("maison", maison);
+        this._maj(ou.querySelector(".lieu"), esc(lieu));
+        ou.setAttribute("aria-label", `${p.nom} : ${lieu}, voir sur la carte`);
+        el.classList.toggle("absent", connu && !maison);
+      }
       const m = el.querySelector(".mode");
       if (m) {
         this._maj(m, this._etat(p.clim)?.state === "off" ? "Arrêt" : (MODES[a.preset_mode] ?? ""));
