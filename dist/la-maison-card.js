@@ -1,7 +1,7 @@
 /* La maison : carte Home Assistant qui montre la maison en coupe (pièces, lumières, chauffage, caméras, jardin).
    Aucune dépendance, aucune requête hors de Home Assistant. Tout se règle dans le YAML de la carte :
    voir le README du dépôt. Licence MIT ; police Caveat sous licence SIL OFL 1.1. */
-const VERSION = "1.2.0";
+const VERSION = "1.3.0";
 // Dossier d'où la carte est chargée (HACS ou /config/www) : la police est cherchée à côté.
 const ICI = new URL(".", import.meta.url).href;
 const DEFAUT = {
@@ -13,6 +13,7 @@ const DEFAUT = {
   cameras: [],
   lampes: [],
   porte: null,
+  guirlandes: [],
   repas: null,
   ardoise: "auto",
   police_ardoise: ICI + "caveat.woff2",
@@ -71,6 +72,7 @@ function normaliser(cfg) {
     soleil: entite(c.soleil, "soleil"),
     meteo: entite(c.meteo, "meteo"),
     porte: entite(c.porte, "porte"),
+    guirlandes: [].concat(c.guirlandes ?? []).filter((x) => x !== null && x !== false).map((e) => entite(e, "guirlandes")),
     repas: entite(c.repas === false ? null : c.repas, "repas"),
     police_ardoise: c.police_ardoise ? String(c.police_ardoise) : null,
     ardoise: choix("ardoise", ["auto", "haut", "bas", "panneau"]),
@@ -201,6 +203,13 @@ button{font:inherit;color:inherit;border:0;cursor:pointer;-webkit-tap-highlight-
 .off{min-height:44px;padding:0 14px;border-radius:22px;border:1px solid #c3cff0;background:#17264a;font-size:13px;white-space:nowrap;transition:background-color .3s,transform .12s}
 .off.confirmer{background:#c3cff0;color:#17264a}
 .toit{display:block;width:calc(100% - 24px);height:66px;margin:6px 12px 0;overflow:visible}
+.toit-btn{display:block;width:calc(100% - 24px);margin:6px 12px 0;padding:0;border:0;background:transparent;cursor:pointer;-webkit-tap-highlight-color:transparent}
+.toit-btn .toit{width:100%;margin:0}
+.toit-btn:focus-visible{outline:2px solid #ffd27a;outline-offset:2px;border-radius:4px}
+.toit .ampoule circle{transition:fill .5s,opacity .5s}
+.toit.guirlande-off .ampoule{animation:none;opacity:1}
+.toit.guirlande-off .ampoule circle:first-child{opacity:0}
+.toit.guirlande-off .ampoule circle:last-child{fill:#5d6478}
 .neige{display:none}
 .gel .neige{display:inline}
 .murs{margin:0 12px;background:#e8dfd2;padding:6px;display:flex;flex-direction:column;gap:6px}
@@ -476,10 +485,11 @@ class LaMaisonCard extends HTMLElement {
       <div class="contenu">
       <div class="ciel"><div><div class="temp-ext" id="ext"></div><div class="resume" id="resume"></div></div>
         ${c.tout_eteindre === false ? "" : `<button class="off" data-off id="off">Tout éteindre</button>`}</div>
+      ${noel && c.guirlandes.length ? `<button class="toit-btn" id="guirlandes" aria-label="Guirlandes">` : ""}
       <svg class="toit" id="toit" viewBox="0 0 366 66" preserveAspectRatio="none" aria-hidden="true">
         <g class="fumee" fill="#c9d2ea"><circle cx="293" cy="2" r="4"/><circle cx="293" cy="2" r="4"/><circle cx="293" cy="2" r="4"/></g>
         <rect x="280" y="6" width="26" height="46" fill="#8d4f40"/><path d="M0 66L183 4L366 66Z" fill="#b2604a"/>
-        ${neige()}${couronne}${deco}</svg>
+        ${neige()}${couronne}${deco}</svg>${noel && c.guirlandes.length ? "</button>" : ""}
       <div class="murs">${vide}${etage}${rdc}${porte}</div>
       <div class="jardin">${c.repas ? `<button class="ardoise" id="ardoise" hidden><span class="quand">Ce soir</span><span class="plat" id="plat"></span></button>` : ""}${lampes}${cameras}
         ${c.alertes ? `<div class="alertes" id="alertes"></div>` : ""}
@@ -656,6 +666,13 @@ class LaMaisonCard extends HTMLElement {
       b.setAttribute("aria-pressed", on);
     });
     const toit = r.getElementById("toit");
+    const bouton = r.getElementById("guirlandes");
+    if (bouton) {
+      const allumees = c.guirlandes.some((e) => this._allume(e));
+      toit.classList.toggle("guirlande-off", !allumees);
+      bouton.setAttribute("aria-pressed", allumees);
+      bouton.setAttribute("aria-label", `Guirlandes ${allumees ? "allumées" : "éteintes"}, appuyer pour les ${allumees ? "éteindre" : "allumer"}`);
+    }
     toit.classList.toggle("chauffe", chauffe);
     toit.classList.toggle("gel", ext !== undefined && !isNaN(parseFloat(ext)) && parseFloat(ext) <= 0);
 
@@ -707,6 +724,12 @@ class LaMaisonCard extends HTMLElement {
     const b = ev.target.closest("button");
     if (!b) return;
     if (this._appuiLong) { this._appuiLong = false; return; }
+    if (b.id === "guirlandes") {
+      const liste = this._c.guirlandes, allumees = liste.some((e) => this._allume(e));
+      this._hass.callService("homeassistant", allumees ? "turn_off" : "turn_on", { entity_id: liste });
+      navigator.vibrate?.(15);
+      return;
+    }
     if (b.id === "ardoise" || b.id === "f-recette") { this._ouvrirRecette(); return; }
     if (b.id === "panneau") {
       const f = this.shadowRoot.getElementById("feuille-repas");
