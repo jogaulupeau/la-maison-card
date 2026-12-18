@@ -72,7 +72,7 @@ meteo: weather.maison                      # nuages, pluie, neige, orage, brouil
 repas: sensor.menu_du_soir                 # ardoise « Ce soir »
 ardoise: auto                              # auto, panneau, haut ou bas
 
-etage:          # côte à côte sous le toit ; 4 tient bien sur un téléphone
+etage:          # côte à côte sous le toit, 4 par rangée au plus (réglage colonnes)
   - nom: Léa
     thermostat: climate.lea
     page: /maison/lea
@@ -81,7 +81,10 @@ etage:          # côte à côte sous le toit ; 4 tient bien sur un téléphone
   - nom: Bureau
     lumiere: light.bureau
 
-rdc:            # deux par rangée
+rdc:            # comme l'étage ; style_rdc: grand pour de grandes tuiles
+  - nom: Cuisine
+    icone: mdi:silverware-fork-knife
+    lumiere: light.cuisine
   - nom: Salon
     thermostat: climate.salon
     lumiere: light.salon
@@ -127,6 +130,8 @@ zoom_max: 2.5                       # 1 pour ne jamais agrandir
 | `alertes` | `true` | Liste « À surveiller » : piles faibles, sondes indisponibles, thermostats en sécurité |
 | `decorations` | `auto` | Guirlande et couronne |
 | `disposition` | `auto` | Disposition sur grand écran |
+| `style_rdc` | `compact` | `compact` : tuiles en colonnes comme à l'étage ; `grand` : grandes tuiles, deux par rangée |
+| `colonnes` | `4` | Nombre maximal de pièces par rangée ; au-delà, les pièces passent sur plusieurs rangées égales |
 | `zoom_max` | `2.5` | Agrandissement maximal sur grand écran |
 | `police_ardoise` | police fournie | Autre police (woff2) pour l'ardoise |
 
@@ -146,6 +151,7 @@ Seul `nom` est obligatoire.
 | `zones` | Pièces Home Assistant où chercher télé et enceintes (par défaut : le nom) |
 | `medias` | Liste de lecteurs, si la détection par pièce ne convient pas |
 | `photo` | Image ronde à la place de l'initiale (étage) |
+| `icone` | Icône à la place de l'initiale (ex. `mdi:sofa`) |
 | `initiale` | Lettre affichée à l'étage |
 
 ### Jardin

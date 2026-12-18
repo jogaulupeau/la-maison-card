@@ -1,7 +1,7 @@
 /* La maison : carte Home Assistant qui montre la maison en coupe (pièces, lumières, chauffage, caméras, jardin).
    Aucune dépendance, aucune requête hors de Home Assistant. Tout se règle dans le YAML de la carte :
    voir le README du dépôt. Licence MIT ; police Caveat sous licence SIL OFL 1.1. */
-const VERSION = "1.4.1";
+const VERSION = "1.5.0";
 // Dossier d'où la carte est chargée (HACS ou /config/www) : la police est cherchée à côté.
 const ICI = new URL(".", import.meta.url).href;
 const DEFAUT = {
@@ -15,6 +15,8 @@ const DEFAUT = {
   porte: null,
   garage: null,
   dessiner_portes: false,
+  style_rdc: "compact",
+  colonnes: 4,
   guirlandes: [],
   repas: null,
   ardoise: "auto",
@@ -55,6 +57,7 @@ function normaliser(cfg) {
     return {
       cle: niveau[0] + i, nom,
       initiale: String(p.initiale ?? nom[0]),
+      icone: p.icone ? String(p.icone) : undefined,
       photo: p.photo ? String(p.photo) : undefined,
       clim: entite(p.thermostat, ou),
       lumiere: entite(p.lumiere, ou),
@@ -77,6 +80,12 @@ function normaliser(cfg) {
     porte: entite(c.porte, "porte"),
     garage: entite(c.garage, "garage"),
     dessiner_portes: c.dessiner_portes === true,
+    style_rdc: choix("style_rdc", ["compact", "grand"]),
+    colonnes: (() => {
+      const n = Number(c.colonnes);
+      if (!Number.isInteger(n) || n < 1 || n > 8) throw new Error("« colonnes » doit être un nombre entier de 1 à 8.");
+      return n;
+    })(),
     guirlandes: [].concat(c.guirlandes ?? []).filter((x) => x !== null && x !== false).map((e) => entite(e, "guirlandes")),
     repas: entite(c.repas === false ? null : c.repas, "repas"),
     police_ardoise: c.police_ardoise ? String(c.police_ardoise) : null,
@@ -218,28 +227,31 @@ button{font:inherit;color:inherit;border:0;cursor:pointer;-webkit-tap-highlight-
 .neige{display:none}
 .gel .neige{display:inline}
 .murs{margin:0 12px;background:#e8dfd2;padding:6px;display:flex;flex-direction:column;gap:6px}
-.etage{display:grid;gap:6px}
-.rdc{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px}
+.niveau{display:grid;gap:6px}
+.niveau.grande{grid-template-columns:repeat(2,minmax(0,1fr))}
+.compacte .bas-c{display:flex;justify-content:center;align-items:center;gap:4px;min-height:44px;max-width:100%}
+.compacte .bas-c .rond + .rond,.compacte .bas-c .rond:has(+ .rond){width:36px;height:36px}
+.avatar ha-icon{--mdc-icon-size:20px}
 .piece{border-radius:6px;background:#2b3a66;color:#eaf0ff;box-sizing:border-box;transition:background-color .7s ease,color .7s ease,box-shadow .7s ease}
 .piece.allumee.sombre{color:#fff}
 .piece.sombre .rond.on{background:#ffd27a;color:#2b1c02}
 .piece.allumee{background:var(--fond,#ffd27a);color:#1a1000;box-shadow:inset 0 0 22px rgba(255,150,40,var(--halo,.55))}
-.etage .piece{min-height:160px;padding:8px 2px;gap:6px;display:flex;flex-direction:column;align-items:center;justify-content:space-between}
-.rdc .piece{min-height:108px;padding:8px;display:flex;align-items:center;justify-content:space-between;gap:4px}
+.compacte .piece{min-height:160px;padding:8px 2px;gap:6px;display:flex;flex-direction:column;align-items:center;justify-content:space-between}
+.grande .piece{min-height:108px;padding:8px;display:flex;align-items:center;justify-content:space-between;gap:4px}
 .lien,.thermo{background:transparent;padding:0 4px;min-height:44px;display:flex;flex-direction:column}
 .infos{display:flex;flex-direction:column}
-.etage .infos{align-items:center;align-self:stretch}
-.etage .lien,.etage .thermo{align-self:stretch;align-items:center}
-.etage .thermo{justify-content:flex-start}
-.rdc .infos{flex:1;align-self:stretch;justify-content:center;min-width:0}
-.rdc .lien{align-items:flex-start;justify-content:flex-end;padding-bottom:2px;min-height:32px}
-.rdc .thermo{align-items:flex-start;justify-content:flex-start}
+.compacte .infos{align-items:center;align-self:stretch}
+.compacte .lien,.compacte .thermo{align-self:stretch;align-items:center}
+.compacte .thermo{justify-content:flex-start}
+.grande .infos{flex:1;align-self:stretch;justify-content:center;min-width:0}
+.grande .lien{align-items:flex-start;justify-content:flex-end;padding-bottom:2px;min-height:32px}
+.grande .thermo{align-items:flex-start;justify-content:flex-start}
 .avatar{flex:none;width:34px;height:34px;border-radius:17px;overflow:hidden;background:#c9d2ea;color:#17264a;display:flex;align-items:center;justify-content:center;font-weight:700;margin-bottom:6px}
 .avatar img{width:100%;height:100%;object-fit:cover}
 div.lien{cursor:default}
 .nom{font-size:12px;font-weight:600}
 .val{display:flex;align-items:center;font-size:28px;font-weight:700;white-space:nowrap}
-.etage .val{font-size:19px}
+.compacte .val{font-size:19px}
 .val ha-icon{display:inline-flex;--mdc-icon-size:16px;color:#ff7a2f;transform-origin:50% 90%;animation:flamme 1.1s ease-in-out infinite alternate}
 .boutons{display:flex;flex-direction:column;gap:6px}
 .rond{width:44px;height:44px;border-radius:22px;padding:0;background:#43548a;color:#eaf0ff;display:flex;align-items:center;justify-content:center;transition:background-color .4s,color .4s,transform .12s}
@@ -256,7 +268,7 @@ div.lien{cursor:default}
 .ouvert-tag{display:flex;align-items:center;gap:4px;margin:2px 4px 0;font-size:11px;font-weight:700;color:#ffb35c}
 .ouvert-tag[hidden]{display:none}
 .piece.allumee .ouvert-tag{color:#8a3d00}
-.etage .ouvert-tag{justify-content:center}
+.compacte .ouvert-tag{justify-content:center}
 .ouverts{font-size:13px;font-weight:600;color:#ffc27a;text-shadow:0 1px 3px rgba(10,20,50,.45)}
 .ouverts:empty{display:none}
 .porte{position:relative;width:30px;height:42px;background:#ffd27a;border-radius:3px 3px 0 0;box-shadow:0 0 0 3px #6b5a48;perspective:90px}
@@ -282,7 +294,7 @@ div.lien{cursor:default}
 .ou .point{flex:none;width:8px;height:8px;border-radius:4px;background:currentColor;opacity:.5}
 .ou.maison .point{background:#3fbf6f;opacity:1;box-shadow:0 0 0 2px rgba(63,191,111,.3)}
 .ou .lieu{min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.rdc .ou{justify-content:flex-start;margin:0;padding:0 4px}
+.grande .ou{justify-content:flex-start;margin:0;padding:0 4px}
 .avatar{transition:opacity .4s,filter .4s}
 .piece.absent .avatar{opacity:.55;filter:grayscale(1)}
 .ardoise{display:block;width:100%;box-sizing:border-box;text-align:left;padding:7px 12px 8px;border:4px solid #8a5a32;border-radius:6px;background:#26332d;color:#f1efe6;box-shadow:inset 0 0 14px rgba(0,0,0,.55),0 2px 0 #5e3c20;transition:transform .12s}
@@ -327,7 +339,7 @@ div.lien{cursor:default}
 .piece::after{content:"";position:absolute;inset:0;border-radius:6px;pointer-events:none;background:#6aa8ff;mix-blend-mode:screen;opacity:0;transition:opacity .6s}
 .piece.tele::after{animation:tele 3.2s steps(1) infinite}
 .notes{position:absolute;top:6px;right:54px;width:30px;height:60px;pointer-events:none;display:none}
-.etage .notes{right:6px}
+.compacte .notes{right:6px}
 .piece.musique .notes{display:block}
 .note{position:absolute;bottom:0;left:6px;opacity:0;animation:note 3s ease-out infinite}
 .note:nth-child(2){left:16px;animation-delay:1s}
@@ -415,13 +427,13 @@ class LaMaisonCard extends HTMLElement {
     return d === "on" || (d === "auto" && new Date().getMonth() === 11);
   }
 
-  _piece(p, etage) {
+  _piece(p, compacte) {
     const nom = esc(p.nom);
     const rond = (id, icone, libelle, classe = "") =>
       `<button class="rond ${classe}" data-toggle="${id}" aria-label="${libelle}"><ha-icon icon="${icone}"></ha-icon></button>`;
     const lumiere = p.lumiere ? rond(p.lumiere, "mdi:lightbulb", `Lumière ${nom}`) : "";
     const prise = p.prise ? rond(p.prise, "mdi:power-plug", `Prise ${nom}`, "prise") : "";
-    const avatar = etage ? `<span class="avatar">${p.photo ? `<img src="${esc(p.photo)}" alt="">` : esc(p.initiale)}</span>` : "";
+    const avatar = compacte ? `<span class="avatar">${p.photo ? `<img src="${esc(p.photo)}" alt="">` : p.icone ? `<ha-icon icon="${esc(p.icone)}"></ha-icon>` : esc(p.initiale)}</span>` : "";
     const lien = p.page
       ? `<button class="lien" data-page="${esc(p.page)}" aria-label="Ouvrir la page ${nom}">${avatar}<span class="nom">${nom}</span></button>`
       : `<div class="lien">${avatar}<span class="nom">${nom}</span></div>`;
@@ -433,7 +445,7 @@ class LaMaisonCard extends HTMLElement {
     const ou = p.localisation
       ? `<button class="ou" data-info="${p.localisation}" hidden><span class="point"></span><span class="lieu"></span></button>` : "";
     return `<div class="piece" data-piece="${p.cle}">${notes}<div class="infos">${lien}${ou}${ouvert}${thermo}</div>
-      ${etage ? `<div style="height:44px">${lumiere}</div>` : `<div class="boutons">${lumiere}${prise}</div>`}</div>`;
+      ${compacte ? `<div class="bas-c">${lumiere}${prise}</div>` : `<div class="boutons">${lumiere}${prise}</div>`}</div>`;
   }
 
   _init() {
@@ -492,10 +504,14 @@ class LaMaisonCard extends HTMLElement {
     const panneau = c.repas ? `<button class="panneau" id="panneau" hidden><span class="tableau"><span class="quand">Ce soir</span><span class="plat" id="plat-court"></span></span><span class="pied"></span></button>` : "";
     const moitie = Math.ceil(c.lampes.length / 2);
     const lampes = c.lampes.length || panneau ? `<div class="lampes">${c.lampes.slice(0, moitie).map(lampe).join("")}${panneau}${c.lampes.slice(moitie).map(lampe).join("")}</div>` : "";
-    const etage = c.etage.length ? `<div class="etage" style="grid-template-columns:repeat(${c.etage.length},minmax(0,1fr))">${c.etage.map((p) => this._piece(p, true)).join("")}</div>` : "";
+    const niveau = (liste, compacte, nom) => !liste.length ? "" : compacte
+      // rangées égales : 5 pièces sur 4 colonnes donnent 3 + 2 plutôt que 4 + 1
+      ? `<div class="niveau compacte ${nom}" style="grid-template-columns:repeat(${Math.ceil(liste.length / Math.ceil(liste.length / c.colonnes))},minmax(0,1fr))">${liste.map((p) => this._piece(p, true)).join("")}</div>`
+      : `<div class="niveau grande ${nom}">${liste.map((p) => this._piece(p, false)).join("")}</div>`;
+    const etage = niveau(c.etage, true, "etage");
     const vide = !c.etage.length && !c.rdc.length
       ? `<div class="vide">Ajoute tes pièces dans le YAML de la carte, sous <b>etage</b> et <b>rdc</b>. Exemple complet dans la documentation.</div>` : "";
-    const rdc = c.rdc.length ? `<div class="rdc">${c.rdc.map((p) => this._piece(p, false)).join("")}</div>` : "";
+    const rdc = niveau(c.rdc, c.style_rdc === "compact", "rdc");
     const root = this.shadowRoot;
     this._curseurPour = null;
     root.innerHTML = `<style>${CSS}</style><div class="page p-nuit" id="page">
