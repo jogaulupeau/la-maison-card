@@ -1,7 +1,7 @@
 /* La maison : carte Home Assistant qui montre la maison en coupe (pièces, lumières, chauffage, caméras, jardin).
    Aucune dépendance, aucune requête hors de Home Assistant. Tout se règle dans le YAML de la carte :
    voir le README du dépôt. Licence MIT ; polices Caveat et Bricolage Grotesque sous licence SIL OFL 1.1. */
-const VERSION = "1.7.0";
+const VERSION = "1.7.1";
 // Dossier d'où la carte est chargée (HACS ou /config/www) : la police est cherchée à côté.
 const ICI = new URL(".", import.meta.url).href;
 const DEFAUT = {
@@ -260,8 +260,7 @@ button:focus-visible{outline:2px solid #ffd27a;outline-offset:2px}
 .murs{margin:0 12px;background:#e8dfd2;padding:6px;display:flex;flex-direction:column;gap:6px}
 .niveau{display:grid;gap:6px}
 .niveau.grande{grid-template-columns:repeat(2,minmax(0,1fr))}
-.compacte .bas-c{display:flex;justify-content:center;align-items:center;gap:4px;min-height:44px;max-width:100%}
-.compacte .bas-c .rond + .rond,.compacte .bas-c .rond:has(+ .rond){width:36px;height:36px}
+.compacte .bas-c{display:flex;flex-wrap:wrap;justify-content:center;align-items:center;gap:4px 3px;min-height:36px;max-width:100%}
 .avatar ha-icon{--mdc-icon-size:20px}
 .piece{border-radius:6px;background:#2b3a66;color:#eaf0ff;box-sizing:border-box;transition:background-color .7s ease,color .7s ease,box-shadow .7s ease}
 .piece.allumee.sombre{color:#fff}
@@ -285,7 +284,7 @@ div.lien{cursor:default}
 .compacte .val{font-size:19px}
 .val ha-icon{display:inline-flex;--mdc-icon-size:16px;color:#ff7a2f;transform-origin:50% 90%;animation:flamme 1.1s ease-in-out infinite alternate}
 .boutons{display:flex;flex-direction:column;gap:6px}
-.rond{width:44px;height:44px;border-radius:22px;padding:0;background:#43548a;color:#eaf0ff;display:flex;align-items:center;justify-content:center;transition:background-color .4s,color .4s,transform .12s}
+.rond{flex:none;width:36px;height:36px;border-radius:18px;padding:0;--mdc-icon-size:20px;background:#43548a;color:#eaf0ff;display:flex;align-items:center;justify-content:center;transition:background-color .4s,color .4s,transform .12s}
 .rond.on{background:#2b1c02;color:#ffd27a}
 .rond.prise.on{background:#ff9f45;color:#2b1c02}
 .rond:active,.off:active,.cam:active,.lampe:active{transform:scale(.93)}
@@ -381,7 +380,6 @@ div.lien{cursor:default}
 .compacte .horiz .ouvert-tag{justify-content:flex-start}
 .compacte .horiz .avatar{display:none}
 .compacte .horiz .bas-c{flex-direction:column;gap:6px}
-.compacte .horiz .bas-c .rond{width:44px;height:44px}
 .piece.musique .notes{display:block}
 .note{position:absolute;bottom:0;left:6px;opacity:0;animation:note 3s ease-out infinite}
 .note:nth-child(2){left:16px;animation-delay:1s}
