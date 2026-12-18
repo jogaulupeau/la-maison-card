@@ -17,7 +17,7 @@ Aucune dépendance, aucune requête hors de Home Assistant.
 - **Nom de la pièce** : un appui ouvre la page de la pièce, si tu en indiques une.
 - **Ouvertures** : une ligne « Ouvert : … » en haut de la carte et « Ouverte » dans les pièces équipées d'un détecteur, seulement quand quelque chose est ouvert. En option, porte d'entrée et porte de garage dessinées sous la maison.
 - **Présence** : sous le prénom, « À la maison », le nom de la zone (école, sport…) ou « Absent », d'après un suivi de position (Family Link, application mobile…).
-- **Télé et musique** : une lueur bleutée quand une télé est allumée, des notes quand une enceinte joue. La carte trouve seule les lecteurs rangés dans chaque pièce de Home Assistant.
+- **Télé et musique** : quand une télé est allumée, une lueur d'écran monte du bas de la fenêtre et change de couleur à chaque plan, avec une petite télé dans le coin ; des notes s'échappent quand une enceinte joue. La carte trouve seule les lecteurs rangés dans chaque pièce de Home Assistant.
 - **Ciel** : jour, aube et nuit étoilée, nuages, pluie, neige, orage, brouillard. Le toit se couvre de neige quand il gèle, et la cheminée fume quand une pièce chauffe.
 - **Jardin** : caméras qui pulsent quand un détecteur se déclenche, lampadaires, et le repas du soir : un petit panneau d'ardoise entre les lampadaires sur téléphone (un appui l'affiche en grand), une grande ardoise sur PC et tablette.
 - **Décembre** : guirlande sur le toit et couronne. Si tu indiques tes vraies guirlandes, celle du toit suit leur état et un appui sur le toit les allume ou les éteint.
