@@ -15,6 +15,7 @@ Aucune dépendance, aucune requête hors de Home Assistant.
 - **Ampoule** : un appui allume ou éteint, un appui long ouvre un curseur d'intensité.
 - **Température** : un appui ouvre le thermostat. Une flamme vacille quand la pièce chauffe, et une étiquette indique le mode (Éco, Confort, Hors-gel, Sécurité…).
 - **Nom de la pièce** : un appui ouvre la page de la pièce, si tu en indiques une.
+- **Ouvertures** : porte d'entrée et porte de garage dessinées sous la maison, « Ouverte » dans les pièces équipées d'un détecteur, et une ligne « Ouvert : … » en haut de la carte.
 - **Présence** : sous le prénom, « À la maison », le nom de la zone (école, sport…) ou « Absent », d'après un suivi de position (Family Link, application mobile…).
 - **Télé et musique** : une lueur bleutée quand une télé est allumée, des notes quand une enceinte joue. La carte trouve seule les lecteurs rangés dans chaque pièce de Home Assistant.
 - **Ciel** : jour, aube et nuit étoilée, nuages, pluie, neige, orage, brouillard. Le toit se couvre de neige quand il gèle, et la cheminée fume quand une pièce chauffe.
@@ -100,6 +101,7 @@ lampes:
     lumiere: light.terrasse
 
 porte: binary_sensor.porte_entree   # dessine la porte d'entrée, qui s'ouvre avec le capteur
+garage: binary_sensor.porte_garage  # dessine la porte du garage, qui s'enroule à l'ouverture
 guirlandes: [switch.guirlande_facade, light.sapin]   # un appui sur le toit les allume ou les éteint
 tout_eteindre: all                  # all, une liste de lumières, ou false pour masquer le bouton
 alertes: true
@@ -118,7 +120,8 @@ zoom_max: 2.5                       # 1 pour ne jamais agrandir
 | `repas` | aucun | Capteur dont la valeur s'affiche sur l'ardoise. S'il a un attribut `url`, un appui ouvre ce lien |
 | `ardoise` | `auto` | Où montrer le repas : `panneau` (petit panneau entre les lampadaires, un appui l'agrandit), `haut` ou `bas` du jardin (grande ardoise). `auto` : panneau sur téléphone, grande ardoise en haut sur grand écran |
 | `guirlandes` | aucune | Tes vraies guirlandes (prises, lumières…) : la guirlande du toit suit leur état, et un appui sur le toit les allume ou les éteint toutes. Visible quand les décorations sont affichées |
-| `porte` | aucun | Capteur d'ouverture de la porte d'entrée |
+| `porte` | aucun | Capteur d'ouverture de la porte d'entrée : une porte dessinée sous la maison, qui pivote quand elle s'ouvre |
+| `garage` | aucun | Capteur d'ouverture du garage : une porte de garage sous la maison, qui s'enroule quand elle s'ouvre ; un appui ouvre la fiche du capteur |
 | `tout_eteindre` | `all` | Lumières coupées par le bouton, ou `false` |
 | `alertes` | `true` | Liste « À surveiller » : piles faibles, sondes indisponibles, thermostats en sécurité |
 | `decorations` | `auto` | Guirlande et couronne |
@@ -136,6 +139,7 @@ Seul `nom` est obligatoire.
 | `thermostat` | Entité `climate` : température, flamme, mode ; un appui ouvre le thermostat |
 | `lumiere` | Ampoule de la pièce |
 | `prise` | Bouton prise (rez-de-chaussée) |
+| `ouverture` | Capteur de porte ou de fenêtre : « Ouverte » s'affiche dans la pièce |
 | `localisation` | Suivi de position (`device_tracker`, `person`…) : « À la maison », le nom de la zone ou « Absent » sous le prénom ; un appui ouvre la carte |
 | `page` | Page ouverte par un appui sur le nom |
 | `zones` | Pièces Home Assistant où chercher télé et enceintes (par défaut : le nom) |

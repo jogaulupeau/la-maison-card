@@ -1,7 +1,7 @@
 /* La maison : carte Home Assistant qui montre la maison en coupe (pièces, lumières, chauffage, caméras, jardin).
    Aucune dépendance, aucune requête hors de Home Assistant. Tout se règle dans le YAML de la carte :
    voir le README du dépôt. Licence MIT ; police Caveat sous licence SIL OFL 1.1. */
-const VERSION = "1.3.0";
+const VERSION = "1.4.0";
 // Dossier d'où la carte est chargée (HACS ou /config/www) : la police est cherchée à côté.
 const ICI = new URL(".", import.meta.url).href;
 const DEFAUT = {
@@ -13,6 +13,7 @@ const DEFAUT = {
   cameras: [],
   lampes: [],
   porte: null,
+  garage: null,
   guirlandes: [],
   repas: null,
   ardoise: "auto",
@@ -58,6 +59,7 @@ function normaliser(cfg) {
       lumiere: entite(p.lumiere, ou),
       prise: entite(p.prise, ou),
       localisation: entite(p.localisation, ou),
+      ouverture: entite(p.ouverture, ou),
       page: c.pages?.[nom] ?? (p.page ? String(p.page) : undefined),
       zones: [].concat(p.zones ?? nom).map(String),
       medias: medias?.map((m) => entite(m, ou)),
@@ -72,6 +74,7 @@ function normaliser(cfg) {
     soleil: entite(c.soleil, "soleil"),
     meteo: entite(c.meteo, "meteo"),
     porte: entite(c.porte, "porte"),
+    garage: entite(c.garage, "garage"),
     guirlandes: [].concat(c.guirlandes ?? []).filter((x) => x !== null && x !== false).map((e) => entite(e, "guirlandes")),
     repas: entite(c.repas === false ? null : c.repas, "repas"),
     police_ardoise: c.police_ardoise ? String(c.police_ardoise) : null,
@@ -241,7 +244,19 @@ div.lien{cursor:default}
 .rond.on{background:#2b1c02;color:#ffd27a}
 .rond.prise.on{background:#ff9f45;color:#2b1c02}
 .rond:active,.off:active,.cam:active,.lampe:active{transform:scale(.93)}
-.socle{position:relative;height:46px;display:flex;justify-content:center;align-items:flex-end}
+.socle{position:relative;height:46px;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px;align-items:end}
+.socle.seule{grid-template-columns:1fr}
+.socle > div{display:flex;justify-content:center;align-items:flex-end;height:100%}
+.garage{padding:0;border:0;cursor:pointer;position:relative;width:min(118px,80%);height:40px;overflow:hidden;background:#1b1f2b;border-radius:3px 3px 0 0;box-shadow:0 0 0 3px #6b5a48}
+.garage .tablier{position:absolute;left:0;right:0;top:0;height:100%;background:repeating-linear-gradient(#d6cdbf 0 6px,#b5ab9c 6px 7px);transition:height 1.4s ease}
+.garage.ouvert .tablier{height:22%}
+.garage.ouvert{box-shadow:0 0 0 3px #6b5a48,0 0 16px 3px rgba(255,159,69,.55)}
+.ouvert-tag{display:flex;align-items:center;gap:4px;margin:2px 4px 0;font-size:11px;font-weight:700;color:#ffb35c}
+.ouvert-tag[hidden]{display:none}
+.piece.allumee .ouvert-tag{color:#8a3d00}
+.etage .ouvert-tag{justify-content:center}
+.ouverts{font-size:13px;font-weight:600;color:#ffc27a;text-shadow:0 1px 3px rgba(10,20,50,.45)}
+.ouverts:empty{display:none}
 .porte{position:relative;width:30px;height:42px;background:#ffd27a;border-radius:3px 3px 0 0;box-shadow:0 0 0 3px #6b5a48;perspective:90px}
 .porte .battant{position:absolute;inset:0;background:#7a4a30;border-radius:3px 3px 0 0;transform-origin:0 50%;transition:transform 1s ease}
 .porte .battant::after{content:"";position:absolute;right:5px;top:22px;width:4px;height:4px;border-radius:2px;background:#e8c46a}
@@ -411,9 +426,11 @@ class LaMaisonCard extends HTMLElement {
     const thermo = p.clim
       ? `<button class="thermo" data-info="${p.clim}" aria-label="Thermostat ${nom}"><span class="val"></span><span class="mode"></span></button>` : "";
     const notes = `<div class="notes"><svg class="note" width="12" height="16" viewBox="0 0 12 16" aria-hidden="true"><path d="M4 2l7-2v10.5a2.5 2.5 0 1 1-1.5-2.3V3.2L5.5 4.3v8.2A2.5 2.5 0 1 1 4 10.2z" fill="currentColor"/></svg><svg class="note" width="12" height="16" viewBox="0 0 12 16" aria-hidden="true"><path d="M4 2l7-2v10.5a2.5 2.5 0 1 1-1.5-2.3V3.2L5.5 4.3v8.2A2.5 2.5 0 1 1 4 10.2z" fill="currentColor"/></svg><svg class="note" width="12" height="16" viewBox="0 0 12 16" aria-hidden="true"><path d="M4 2l7-2v10.5a2.5 2.5 0 1 1-1.5-2.3V3.2L5.5 4.3v8.2A2.5 2.5 0 1 1 4 10.2z" fill="currentColor"/></svg></div>`;
+    const ouvert = p.ouverture
+      ? `<span class="ouvert-tag" hidden><svg width="12" height="12" viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M5 3h10v18H5zM15 3l5 2v14l-5 2zM12 11h1.5v2H12z"/></svg>Ouverte</span>` : "";
     const ou = p.localisation
       ? `<button class="ou" data-info="${p.localisation}" hidden><span class="point"></span><span class="lieu"></span></button>` : "";
-    return `<div class="piece" data-piece="${p.cle}">${notes}<div class="infos">${lien}${ou}${thermo}</div>
+    return `<div class="piece" data-piece="${p.cle}">${notes}<div class="infos">${lien}${ou}${ouvert}${thermo}</div>
       ${etage ? `<div style="height:44px">${lumiere}</div>` : `<div class="boutons">${lumiere}${prise}</div>`}</div>`;
   }
 
@@ -463,8 +480,9 @@ class LaMaisonCard extends HTMLElement {
       `<span class="goutte" style="left:${(i * 4.1 + 3) % 104}%;animation-delay:-${((i * 0.37) % 0.8).toFixed(2)}s"></span>`).join("");
     const flocons = Array.from({ length: 22 }, (_, i) =>
       `<span class="flocon" style="left:${(i * 4.7 + 2) % 100}%;animation-delay:-${((i * 1.31) % 7).toFixed(2)}s"></span>`).join("");
-    const porte = c.porte
-      ? `<div class="socle"><div class="porte" id="porte" role="img" aria-label="Porte d'entrée"><div class="battant"></div></div></div>` : "";
+    const portail = c.garage ? `<div><button class="garage" id="garage" data-info="${c.garage}" aria-label="Garage"><span class="tablier"></span></button></div>` : "";
+    const entree = c.porte ? `<div><div class="porte" id="porte" role="img" aria-label="Porte d'entrée"><div class="battant"></div></div></div>` : "";
+    const porte = portail || entree ? `<div class="socle${portail && entree ? "" : " seule"}">${portail}${entree}</div>` : "";
     const nCam = c.cameras.length;
     const cameras = nCam ? `<div class="cameras${nCam === 3 ? " trois" : ""}"${nCam === 3 ? "" : ` style="grid-template-columns:repeat(${Math.min(nCam, 3)},minmax(0,1fr))"`}>${c.cameras.map((x) =>
       `<button class="cam" data-info="${x.camera}" data-cam-btn="${x.camera}" aria-label="Caméra ${esc(x.nom)}"><img data-cam="${x.camera}" alt="${esc(x.nom)}"></button>`).join("")}</div>` : "";
@@ -483,7 +501,7 @@ class LaMaisonCard extends HTMLElement {
       ${etoiles}<span class="astre soleil"></span><span class="astre lune"></span>
       <div class="voile"></div><div class="meteo">${nuages}${gouttes}${flocons}</div><div class="eclair"></div>
       <div class="contenu">
-      <div class="ciel"><div><div class="temp-ext" id="ext"></div><div class="resume" id="resume"></div></div>
+      <div class="ciel"><div><div class="temp-ext" id="ext"></div><div class="resume" id="resume"></div><div class="ouverts" id="ouverts"></div></div>
         ${c.tout_eteindre === false ? "" : `<button class="off" data-off id="off">Tout éteindre</button>`}</div>
       ${noel && c.guirlandes.length ? `<button class="toit-btn" id="guirlandes" aria-label="Guirlandes">` : ""}
       <svg class="toit" id="toit" viewBox="0 0 366 66" preserveAspectRatio="none" aria-hidden="true">
@@ -618,6 +636,7 @@ class LaMaisonCard extends HTMLElement {
     }
 
     let chauffe = false;
+    const ouverts = [];
     for (const p of pieces) {
       const el = r.querySelector(`[data-piece="${p.cle}"]`);
       const a = this._etat(p.clim)?.attributes ?? {};
@@ -628,6 +647,12 @@ class LaMaisonCard extends HTMLElement {
       const { tele, musique } = this._activite(p);
       el.classList.toggle("tele", tele);
       el.classList.toggle("musique", musique);
+      const tag = el.querySelector(".ouvert-tag");
+      if (tag) {
+        const o = this._allume(p.ouverture);
+        tag.hidden = !o;
+        if (o) ouverts.push(p.nom);
+      }
       const ou = el.querySelector(".ou");
       if (ou) {
         const t = this._etat(p.localisation), etat = t?.state;
@@ -681,12 +706,21 @@ class LaMaisonCard extends HTMLElement {
       b.classList.toggle("alerte", mvt);
       b.setAttribute("aria-label", `Caméra ${x.nom}${mvt ? ", mouvement détecté" : ""}`);
     }
+    const garage = r.getElementById("garage");
+    if (garage) {
+      const o = this._allume(c.garage);
+      garage.classList.toggle("ouvert", o);
+      garage.setAttribute("aria-label", `Garage ${o ? "ouvert" : "fermé"}`);
+      if (o) ouverts.unshift("Garage");
+    }
     const porte = r.getElementById("porte");
     if (porte) {
       const ouverte = this._allume(c.porte);
+      if (ouverte) ouverts.unshift("Porte d'entrée");
       porte.classList.toggle("ouverte", ouverte);
       porte.setAttribute("aria-label", `Porte d'entrée ${ouverte ? "ouverte" : "fermée"}`);
     }
+    this._maj(r.getElementById("ouverts"), ouverts.length ? "Ouvert : " + esc(ouverts.join(", ")) : "");
     const ardoise = r.getElementById("ardoise"), panneau = r.getElementById("panneau");
     if (ardoise) {
       const s = this._etat(c.repas), plat = String(s?.state ?? "").trim();
