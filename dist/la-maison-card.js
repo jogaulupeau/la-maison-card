@@ -1,7 +1,7 @@
 /* La maison : carte Home Assistant qui montre la maison en coupe (pièces, lumières, chauffage, caméras, jardin).
    Aucune dépendance, aucune requête hors de Home Assistant. Tout se règle dans le YAML de la carte :
    voir le README du dépôt. Licence MIT ; police Caveat sous licence SIL OFL 1.1. */
-const VERSION = "1.4.0";
+const VERSION = "1.4.1";
 // Dossier d'où la carte est chargée (HACS ou /config/www) : la police est cherchée à côté.
 const ICI = new URL(".", import.meta.url).href;
 const DEFAUT = {
@@ -14,6 +14,7 @@ const DEFAUT = {
   lampes: [],
   porte: null,
   garage: null,
+  dessiner_portes: false,
   guirlandes: [],
   repas: null,
   ardoise: "auto",
@@ -75,6 +76,7 @@ function normaliser(cfg) {
     meteo: entite(c.meteo, "meteo"),
     porte: entite(c.porte, "porte"),
     garage: entite(c.garage, "garage"),
+    dessiner_portes: c.dessiner_portes === true,
     guirlandes: [].concat(c.guirlandes ?? []).filter((x) => x !== null && x !== false).map((e) => entite(e, "guirlandes")),
     repas: entite(c.repas === false ? null : c.repas, "repas"),
     police_ardoise: c.police_ardoise ? String(c.police_ardoise) : null,
@@ -480,8 +482,8 @@ class LaMaisonCard extends HTMLElement {
       `<span class="goutte" style="left:${(i * 4.1 + 3) % 104}%;animation-delay:-${((i * 0.37) % 0.8).toFixed(2)}s"></span>`).join("");
     const flocons = Array.from({ length: 22 }, (_, i) =>
       `<span class="flocon" style="left:${(i * 4.7 + 2) % 100}%;animation-delay:-${((i * 1.31) % 7).toFixed(2)}s"></span>`).join("");
-    const portail = c.garage ? `<div><button class="garage" id="garage" data-info="${c.garage}" aria-label="Garage"><span class="tablier"></span></button></div>` : "";
-    const entree = c.porte ? `<div><div class="porte" id="porte" role="img" aria-label="Porte d'entrée"><div class="battant"></div></div></div>` : "";
+    const portail = c.garage && c.dessiner_portes ? `<div><button class="garage" id="garage" data-info="${c.garage}" aria-label="Garage"><span class="tablier"></span></button></div>` : "";
+    const entree = c.porte && c.dessiner_portes ? `<div><div class="porte" id="porte" role="img" aria-label="Porte d'entrée"><div class="battant"></div></div></div>` : "";
     const porte = portail || entree ? `<div class="socle${portail && entree ? "" : " seule"}">${portail}${entree}</div>` : "";
     const nCam = c.cameras.length;
     const cameras = nCam ? `<div class="cameras${nCam === 3 ? " trois" : ""}"${nCam === 3 ? "" : ` style="grid-template-columns:repeat(${Math.min(nCam, 3)},minmax(0,1fr))"`}>${c.cameras.map((x) =>
@@ -706,19 +708,18 @@ class LaMaisonCard extends HTMLElement {
       b.classList.toggle("alerte", mvt);
       b.setAttribute("aria-label", `Caméra ${x.nom}${mvt ? ", mouvement détecté" : ""}`);
     }
+    const garageOuvert = this._allume(c.garage), porteOuverte = this._allume(c.porte);
+    if (garageOuvert) ouverts.unshift("Garage");
+    if (porteOuverte) ouverts.unshift("Porte d'entrée");
     const garage = r.getElementById("garage");
     if (garage) {
-      const o = this._allume(c.garage);
-      garage.classList.toggle("ouvert", o);
-      garage.setAttribute("aria-label", `Garage ${o ? "ouvert" : "fermé"}`);
-      if (o) ouverts.unshift("Garage");
+      garage.classList.toggle("ouvert", garageOuvert);
+      garage.setAttribute("aria-label", `Garage ${garageOuvert ? "ouvert" : "fermé"}`);
     }
     const porte = r.getElementById("porte");
     if (porte) {
-      const ouverte = this._allume(c.porte);
-      if (ouverte) ouverts.unshift("Porte d'entrée");
-      porte.classList.toggle("ouverte", ouverte);
-      porte.setAttribute("aria-label", `Porte d'entrée ${ouverte ? "ouverte" : "fermée"}`);
+      porte.classList.toggle("ouverte", porteOuverte);
+      porte.setAttribute("aria-label", `Porte d'entrée ${porteOuverte ? "ouverte" : "fermée"}`);
     }
     this._maj(r.getElementById("ouverts"), ouverts.length ? "Ouvert : " + esc(ouverts.join(", ")) : "");
     const ardoise = r.getElementById("ardoise"), panneau = r.getElementById("panneau");

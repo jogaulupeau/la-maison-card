@@ -15,7 +15,7 @@ Aucune dépendance, aucune requête hors de Home Assistant.
 - **Ampoule** : un appui allume ou éteint, un appui long ouvre un curseur d'intensité.
 - **Température** : un appui ouvre le thermostat. Une flamme vacille quand la pièce chauffe, et une étiquette indique le mode (Éco, Confort, Hors-gel, Sécurité…).
 - **Nom de la pièce** : un appui ouvre la page de la pièce, si tu en indiques une.
-- **Ouvertures** : porte d'entrée et porte de garage dessinées sous la maison, « Ouverte » dans les pièces équipées d'un détecteur, et une ligne « Ouvert : … » en haut de la carte.
+- **Ouvertures** : une ligne « Ouvert : … » en haut de la carte et « Ouverte » dans les pièces équipées d'un détecteur, seulement quand quelque chose est ouvert. En option, porte d'entrée et porte de garage dessinées sous la maison.
 - **Présence** : sous le prénom, « À la maison », le nom de la zone (école, sport…) ou « Absent », d'après un suivi de position (Family Link, application mobile…).
 - **Télé et musique** : une lueur bleutée quand une télé est allumée, des notes quand une enceinte joue. La carte trouve seule les lecteurs rangés dans chaque pièce de Home Assistant.
 - **Ciel** : jour, aube et nuit étoilée, nuages, pluie, neige, orage, brouillard. Le toit se couvre de neige quand il gèle, et la cheminée fume quand une pièce chauffe.
@@ -120,8 +120,9 @@ zoom_max: 2.5                       # 1 pour ne jamais agrandir
 | `repas` | aucun | Capteur dont la valeur s'affiche sur l'ardoise. S'il a un attribut `url`, un appui ouvre ce lien |
 | `ardoise` | `auto` | Où montrer le repas : `panneau` (petit panneau entre les lampadaires, un appui l'agrandit), `haut` ou `bas` du jardin (grande ardoise). `auto` : panneau sur téléphone, grande ardoise en haut sur grand écran |
 | `guirlandes` | aucune | Tes vraies guirlandes (prises, lumières…) : la guirlande du toit suit leur état, et un appui sur le toit les allume ou les éteint toutes. Visible quand les décorations sont affichées |
-| `porte` | aucun | Capteur d'ouverture de la porte d'entrée : une porte dessinée sous la maison, qui pivote quand elle s'ouvre |
-| `garage` | aucun | Capteur d'ouverture du garage : une porte de garage sous la maison, qui s'enroule quand elle s'ouvre ; un appui ouvre la fiche du capteur |
+| `porte` | aucun | Capteur d'ouverture de la porte d'entrée : apparaît dans la ligne « Ouvert : … » quand elle est ouverte |
+| `garage` | aucun | Capteur d'ouverture du garage : apparaît dans la ligne « Ouvert : … » quand il est ouvert |
+| `dessiner_portes` | `false` | `true` dessine en plus la porte d'entrée (qui pivote) et la porte de garage (qui s'enroule) sous la maison |
 | `tout_eteindre` | `all` | Lumières coupées par le bouton, ou `false` |
 | `alertes` | `true` | Liste « À surveiller » : piles faibles, sondes indisponibles, thermostats en sécurité |
 | `decorations` | `auto` | Guirlande et couronne |
