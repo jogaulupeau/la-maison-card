@@ -1,6 +1,6 @@
 # La maison
 
-Une carte Home Assistant qui montre la maison en coupe : chaque pièce est une fenêtre qui s'allume avec la lumière, affiche sa température et son mode de chauffage, et le jardin regroupe les caméras, les lampadaires et le repas du soir. Le ciel suit l'heure et la météo.
+Une carte Home Assistant qui montre la maison en coupe : chaque pièce est une fenêtre, dont la vitre reflète le ciel et qui s'allume avec la lumière, affiche sa température et son mode de chauffage, et le jardin regroupe les caméras, les lampadaires et le repas du soir. Le ciel suit l'heure et la météo.
 
 <p>
   <img src="images/telephone.png" alt="La carte sur un téléphone, la nuit" width="300">
@@ -134,6 +134,7 @@ zoom_max: 2.5                       # 1 pour ne jamais agrandir
 | `colonnes` | `4` | Nombre maximal de pièces par rangée ; au-delà, les pièces passent sur plusieurs rangées égales |
 | `zoom_max` | `2.5` | Agrandissement maximal sur grand écran |
 | `police_ardoise` | police fournie | Autre police (woff2) pour l'ardoise |
+| `police_chiffres` | police fournie | Autre police (woff2) pour les températures |
 
 ### Pièces (`etage` et `rdc`)
 
@@ -152,7 +153,7 @@ Seul `nom` est obligatoire.
 | `medias` | Liste de lecteurs, si la détection par pièce ne convient pas |
 | `photo` | Image ronde à la place de l'initiale (étage) |
 | `largeur` | Nombre de colonnes occupées (1 par défaut, jusqu'à `colonnes`). À partir de 2, la tuile passe en disposition horizontale : nom et température à gauche, boutons à droite. Avec des largeurs, chaque rangée compte `colonnes` cases |
-| `icone` | Icône à la place de l'initiale (ex. `mdi:sofa`) |
+| `icone` | Icône à la place de l'initiale (ex. `mdi:sofa`). Sans icône ni photo, la carte en choisit une d'après le nom quand il est courant (cuisine, salon, salle de bain, bureau, entrée, chambre…) |
 | `initiale` | Lettre affichée à l'étage |
 
 ### Jardin
@@ -164,4 +165,4 @@ Une erreur dans le YAML s'affiche en clair à la place de la carte.
 
 ## Licence
 
-Code sous licence MIT. La police Caveat (`dist/caveat.woff2`) est distribuée sous licence SIL Open Font License 1.1 : voir `dist/caveat-LICENCE.txt`.
+Code sous licence MIT. Les polices Caveat (`dist/caveat.woff2`) et Bricolage Grotesque (`dist/bricolage.woff2`) sont distribuées sous licence SIL Open Font License 1.1 : voir `dist/caveat-LICENCE.txt` et `dist/bricolage-LICENCE.txt`.

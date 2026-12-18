@@ -1,7 +1,7 @@
 /* La maison : carte Home Assistant qui montre la maison en coupe (pièces, lumières, chauffage, caméras, jardin).
    Aucune dépendance, aucune requête hors de Home Assistant. Tout se règle dans le YAML de la carte :
-   voir le README du dépôt. Licence MIT ; police Caveat sous licence SIL OFL 1.1. */
-const VERSION = "1.6.1";
+   voir le README du dépôt. Licence MIT ; polices Caveat et Bricolage Grotesque sous licence SIL OFL 1.1. */
+const VERSION = "1.7.0";
 // Dossier d'où la carte est chargée (HACS ou /config/www) : la police est cherchée à côté.
 const ICI = new URL(".", import.meta.url).href;
 const DEFAUT = {
@@ -21,6 +21,7 @@ const DEFAUT = {
   repas: null,
   ardoise: "auto",
   police_ardoise: ICI + "caveat.woff2",
+  police_chiffres: ICI + "bricolage.woff2",
   tout_eteindre: "all",
   alertes: true,
   decorations: "auto",
@@ -57,7 +58,7 @@ function normaliser(cfg) {
     return {
       cle: niveau[0] + i, nom,
       initiale: String(p.initiale ?? nom[0]),
-      icone: p.icone ? String(p.icone) : undefined,
+      icone: p.icone ? String(p.icone) : p.photo ? undefined : iconeAuto(nom),
       largeur: (() => {
         if (p.largeur === undefined || p.largeur === null) return 1;
         const n = Number(p.largeur);
@@ -95,6 +96,7 @@ function normaliser(cfg) {
     guirlandes: [].concat(c.guirlandes ?? []).filter((x) => x !== null && x !== false).map((e) => entite(e, "guirlandes")),
     repas: entite(c.repas === false ? null : c.repas, "repas"),
     police_ardoise: c.police_ardoise ? String(c.police_ardoise) : null,
+    police_chiffres: c.police_chiffres ? String(c.police_chiffres) : null,
     ardoise: choix("ardoise", ["auto", "haut", "bas", "panneau"]),
     etage: liste("etage").map(piece("etage")),
     rdc: liste("rdc").map(piece("rdc")),
@@ -126,6 +128,26 @@ const EFFETS = {
   "windy-variant": ["nuages", "vent"],
 };
 const TOUS_EFFETS = [...new Set(Object.values(EFFETS).flat())];
+// Icône proposée d'après le nom de la pièce, quand ni « icone » ni « photo » ne sont indiqués.
+const ICONES_PIECES = [
+  [/salle (à|a) manger/i, "mdi:silverware-variant"],
+  [/salle de bain|sdb|douche/i, "mdi:shower"],
+  [/cuisine/i, "mdi:silverware-fork-knife"],
+  [/salon|s(é|e)jour/i, "mdi:sofa"],
+  [/bureau/i, "mdi:desk"],
+  [/entr(é|e)e|hall/i, "mdi:door"],
+  [/garage/i, "mdi:garage"],
+  [/buanderie|lingerie/i, "mdi:washing-machine"],
+  [/cellier|cave/i, "mdi:fridge-outline"],
+  [/wc|toilettes/i, "mdi:toilet"],
+  [/v(é|e)randa/i, "mdi:flower-outline"],
+  [/couloir|palier|escalier/i, "mdi:stairs"],
+  [/grenier|combles/i, "mdi:home-roof"],
+  [/jeux|salle de jeu/i, "mdi:toy-brick-outline"],
+  [/chambre|parents|amis/i, "mdi:bed-king-outline"],
+];
+const iconeAuto = (nom) => ICONES_PIECES.find(([re]) => re.test(nom))?.[1];
+
 const MODES = { eco: "Éco", comfort: "Confort", boost: "Boost", frost: "Hors-gel", safety: "Sécurité", none: "Manuel" };
 const AMPOULES = ["#ff5a5a", "#ffd166", "#5ad18a", "#6ab8ff"];
 const ETOILES = [[66, 6], [76, 4], [88, 10], [96, 3], [3, 88], [12, 102], [22, 84], [29, 98], [6, 120], [71, 100], [90, 88], [95, 106], [98, 124]];
@@ -172,10 +194,9 @@ const CSS = `
 .page.large{max-width:none;width:860px}
 .large .contenu{display:grid;grid-template-columns:430px 1fr}
 .large .ciel{grid-column:1 / -1}
-.large .toit{grid-column:1}
+.large .toit-zone{grid-column:1}
 .large .murs{grid-column:1;grid-row:3;display:flex;flex-direction:column}
 .large .niveau{flex:1;grid-auto-rows:1fr}
-.large .toit-btn{grid-column:1}
 .large .jardin{grid-column:2;grid-row:3;margin-right:12px;border-radius:14px 14px 0 0;padding:12px}
 .large .cameras.trois{grid-template-columns:2fr 1fr;grid-template-rows:auto auto}
 .large .cameras.trois .cam:first-child{grid-row:span 2;aspect-ratio:auto}
@@ -189,9 +210,10 @@ const CSS = `
 .fond.aube{background:linear-gradient(#2b3a72 0,#8e5a7a 90px,#e08a5c 150px,#e08a5c 100%);opacity:0}
 .fond.jour{background:linear-gradient(#3a6db0 0,#6e9dd3 150px,#8db4e0 100%);opacity:0}
 .page.p-aube .fond.aube,.page.p-jour .fond.jour{opacity:1}
-.astre{position:absolute;top:80px;left:26px;width:22px;height:22px;border-radius:11px;transition:opacity 2s,background-color 2s,box-shadow 2s;opacity:0}
+.toit-zone{position:relative}
+.astre{position:absolute;top:2px;left:calc(12px + 3%);width:22px;height:22px;border-radius:11px;transition:opacity 2s,background-color 2s,box-shadow 2s;opacity:0}
 .page.p-jour .soleil{opacity:1;background:#ffe27a;box-shadow:0 0 18px 6px rgba(255,226,122,.45)}
-.page.p-aube .soleil{opacity:1;background:#ffb36b;box-shadow:0 0 16px 6px rgba(255,150,80,.45);top:92px}
+.page.p-aube .soleil{opacity:1;background:#ffb36b;box-shadow:0 0 16px 6px rgba(255,150,80,.45);top:18px}
 .page.p-nuit .lune{opacity:1;box-shadow:7px -5px 0 0 #f3ecd2}
 .etoile{position:absolute;width:2px;height:2px;border-radius:1px;background:#fff;opacity:0;transition:opacity 2s}
 .page.p-nuit .etoile{opacity:.8;animation:scintille 4s ease-in-out infinite}
@@ -375,6 +397,20 @@ div.lien{cursor:default}
 @keyframes note{0%{opacity:0;transform:translate(0,0) rotate(-8deg)}20%{opacity:.9}100%{opacity:0;transform:translate(8px,-44px) rotate(10deg)}}
 @keyframes monte{from{transform:translateY(100%)}to{transform:none}}
 @media (prefers-reduced-motion:reduce){.piece.tele::before{opacity:.3}.piece.musique .note{opacity:.8}}
+/* Façade et vraies fenêtres : cadre, appui, vitre qui reflète le ciel, pièce allumée qui rayonne */
+.murs{position:relative;background:linear-gradient(#ece3d5,#e2d6c4);padding:10px 10px 18px}
+.murs::after{content:"";position:absolute;left:0;right:0;bottom:0;height:10px;background:#a8977f}
+.niveau{gap:16px 10px}
+.niveau.etage{padding-bottom:10px}
+.piece{border-radius:2px;background:linear-gradient(155deg,rgba(255,255,255,.09) 0 28%,rgba(255,255,255,0) 28% 100%),linear-gradient(#24335e,#1b2747);box-shadow:0 0 0 3px #f7f2ea,0 0 0 4px #c8b9a3;margin-bottom:6px}
+.piece::after{content:"";position:absolute;left:-7px;right:-7px;bottom:-10px;height:5px;border-radius:1px;background:#f7f2ea;box-shadow:0 1px 0 #c8b9a3,0 3px 4px rgba(60,40,20,.18);pointer-events:none}
+.page.p-jour .piece{background:linear-gradient(155deg,rgba(255,255,255,.22) 0 28%,rgba(255,255,255,0) 28% 100%),linear-gradient(#4c73a3,#3f6391)}
+.page.p-aube .piece{background:linear-gradient(155deg,rgba(255,210,190,.16) 0 28%,rgba(255,255,255,0) 28% 100%),linear-gradient(#3b4677,#2f3a66)}
+.piece.allumee,.page .piece.allumee{background:radial-gradient(ellipse 120% 70% at 50% 0%,rgba(255,250,230,.45),rgba(255,250,230,0) 70%),var(--fond,#ffd27a);box-shadow:0 0 0 3px #f7f2ea,0 0 0 4px #c8b9a3,inset 0 0 22px rgba(255,150,40,var(--halo,.55)),0 0 24px rgba(255,190,90,calc(var(--halo,.55) * .6))}
+.val,.temp-ext{font-family:"La Maison Chiffres",Roboto,system-ui,sans-serif;letter-spacing:-.01em}
+.jardin{position:relative}
+.jardin::before{content:"";position:absolute;left:0;right:0;top:-11px;height:12px;background:radial-gradient(circle at 9px 13px,#1f3d33 9px,rgba(31,61,51,0) 10px) 0 0/18px 12px repeat-x;pointer-events:none}
+.large .jardin::before{display:none}
 @media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}.chauffe .fumee{display:none}}
 `;
 
@@ -494,10 +530,12 @@ class LaMaisonCard extends HTMLElement {
 
   _construire() {
     const c = this._c, noel = this._decorations();
-    if (c.police_ardoise && !document.querySelector(`style[data-la-maison-police="${window.CSS.escape(c.police_ardoise)}"]`)) {
+    // Les polices sont déclarées dans la page : une police déclarée dans la carte elle-même ne serait pas chargée.
+    for (const [famille, url] of [["La Maison Ardoise", c.police_ardoise], ["La Maison Chiffres", c.police_chiffres]]) {
+      if (!url || document.querySelector(`style[data-la-maison-police="${window.CSS.escape(url)}"]`)) continue;
       const st = document.createElement("style");
-      st.dataset.laMaisonPolice = c.police_ardoise;
-      st.textContent = `@font-face{font-family:"La Maison Ardoise";src:url("${c.police_ardoise.replace(/["\\]/g, "")}") format("woff2");font-weight:700;font-display:swap}`;
+      st.dataset.laMaisonPolice = url;
+      st.textContent = `@font-face{font-family:"${famille}";src:url("${url.replace(/["\\]/g, "")}") format("woff2");font-weight:700;font-display:swap}`;
       document.head.appendChild(st);
     }
     const couronne = noel
@@ -541,16 +579,17 @@ class LaMaisonCard extends HTMLElement {
     this._curseurPour = null;
     root.innerHTML = `<style>${CSS}</style><div class="page p-nuit" id="page">
       <div class="fond nuit"></div><div class="fond aube"></div><div class="fond jour"></div>
-      ${etoiles}<span class="astre soleil"></span><span class="astre lune"></span>
+      ${etoiles}
       <div class="voile"></div><div class="meteo">${nuages}${gouttes}${flocons}</div><div class="eclair"></div>
       <div class="contenu">
       <div class="ciel"><div><div class="temp-ext" id="ext"></div><div class="resume" id="resume"></div><div class="ouverts" id="ouverts"></div></div>
         ${c.tout_eteindre === false ? "" : `<button class="off" data-off id="off">Tout éteindre</button>`}</div>
+      <div class="toit-zone"><span class="astre soleil"></span><span class="astre lune"></span>
       ${noel && c.guirlandes.length ? `<button class="toit-btn" id="guirlandes" aria-label="Guirlandes">` : ""}
       <svg class="toit" id="toit" viewBox="0 0 366 66" preserveAspectRatio="none" aria-hidden="true">
         <g class="fumee" fill="#c9d2ea"><circle cx="293" cy="2" r="4"/><circle cx="293" cy="2" r="4"/><circle cx="293" cy="2" r="4"/></g>
         <rect x="280" y="6" width="26" height="46" fill="#8d4f40"/><path d="M0 66L183 4L366 66Z" fill="#b2604a"/>
-        ${neige()}${couronne}${deco}</svg>${noel && c.guirlandes.length ? "</button>" : ""}
+        ${neige()}${couronne}${deco}</svg>${noel && c.guirlandes.length ? "</button>" : ""}</div>
       <div class="murs">${vide}${etage}${rdc}${porte}</div>
       <div class="jardin">${c.repas ? `<button class="ardoise" id="ardoise" hidden><span class="quand">Ce soir</span><span class="plat" id="plat"></span></button>` : ""}${lampes}${cameras}
         ${c.alertes ? `<div class="alertes" id="alertes"></div>` : ""}
@@ -704,7 +743,7 @@ class LaMaisonCard extends HTMLElement {
         const t = this._etat(p.localisation), etat = t?.state;
         const connu = etat && !["unknown", "unavailable"].includes(etat);
         const maison = etat === "home";
-        const lieu = !connu ? "" : maison ? "À la maison" : etat === "not_home"
+        const lieu = !connu ? "" : maison ? (el.closest(".compacte") && !el.classList.contains("horiz") ? "Maison" : "À la maison") : etat === "not_home"
           ? String(t.attributes.place ?? t.attributes.saved_place ?? t.attributes.location_name ?? "Absent") : etat;
         ou.hidden = !connu;
         ou.classList.toggle("maison", maison);
