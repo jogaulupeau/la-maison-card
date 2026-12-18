@@ -1,7 +1,7 @@
 /* La maison : carte Home Assistant qui montre la maison en coupe (pièces, lumières, chauffage, caméras, jardin).
    Aucune dépendance, aucune requête hors de Home Assistant. Tout se règle dans le YAML de la carte :
    voir le README du dépôt. Licence MIT ; police Caveat sous licence SIL OFL 1.1. */
-const VERSION = "1.5.0";
+const VERSION = "1.6.0";
 // Dossier d'où la carte est chargée (HACS ou /config/www) : la police est cherchée à côté.
 const ICI = new URL(".", import.meta.url).href;
 const DEFAUT = {
@@ -58,6 +58,12 @@ function normaliser(cfg) {
       cle: niveau[0] + i, nom,
       initiale: String(p.initiale ?? nom[0]),
       icone: p.icone ? String(p.icone) : undefined,
+      largeur: (() => {
+        if (p.largeur === undefined || p.largeur === null) return 1;
+        const n = Number(p.largeur);
+        if (!Number.isInteger(n) || n < 1 || n > 8) throw new Error(`${ou} : « largeur » doit être un nombre entier de 1 à 8.`);
+        return n;
+      })(),
       photo: p.photo ? String(p.photo) : undefined,
       clim: entite(p.thermostat, ou),
       lumiere: entite(p.lumiere, ou),
@@ -237,15 +243,15 @@ button{font:inherit;color:inherit;border:0;cursor:pointer;-webkit-tap-highlight-
 .piece.sombre .rond.on{background:#ffd27a;color:#2b1c02}
 .piece.allumee{background:var(--fond,#ffd27a);color:#1a1000;box-shadow:inset 0 0 22px rgba(255,150,40,var(--halo,.55))}
 .compacte .piece{min-height:160px;padding:8px 2px;gap:6px;display:flex;flex-direction:column;align-items:center;justify-content:space-between}
-.grande .piece{min-height:108px;padding:8px;display:flex;align-items:center;justify-content:space-between;gap:4px}
+.grande .piece,.compacte .piece.horiz{min-height:108px;padding:8px;display:flex;align-items:center;justify-content:space-between;gap:4px}
 .lien,.thermo{background:transparent;padding:0 4px;min-height:44px;display:flex;flex-direction:column}
 .infos{display:flex;flex-direction:column}
 .compacte .infos{align-items:center;align-self:stretch}
 .compacte .lien,.compacte .thermo{align-self:stretch;align-items:center}
 .compacte .thermo{justify-content:flex-start}
-.grande .infos{flex:1;align-self:stretch;justify-content:center;min-width:0}
-.grande .lien{align-items:flex-start;justify-content:flex-end;padding-bottom:2px;min-height:32px}
-.grande .thermo{align-items:flex-start;justify-content:flex-start}
+.grande .infos,.compacte .horiz .infos{flex:1;align-self:stretch;justify-content:center;min-width:0}
+.grande .lien,.compacte .horiz .lien{align-items:flex-start;justify-content:flex-end;padding-bottom:2px;min-height:32px}
+.grande .thermo,.compacte .horiz .thermo{align-items:flex-start;justify-content:flex-start}
 .avatar{flex:none;width:34px;height:34px;border-radius:17px;overflow:hidden;background:#c9d2ea;color:#17264a;display:flex;align-items:center;justify-content:center;font-weight:700;margin-bottom:6px}
 .avatar img{width:100%;height:100%;object-fit:cover}
 div.lien{cursor:default}
@@ -294,7 +300,7 @@ div.lien{cursor:default}
 .ou .point{flex:none;width:8px;height:8px;border-radius:4px;background:currentColor;opacity:.5}
 .ou.maison .point{background:#3fbf6f;opacity:1;box-shadow:0 0 0 2px rgba(63,191,111,.3)}
 .ou .lieu{min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.grande .ou{justify-content:flex-start;margin:0;padding:0 4px}
+.grande .ou,.compacte .horiz .ou{justify-content:flex-start;margin:0;padding:0 4px}
 .avatar{transition:opacity .4s,filter .4s}
 .piece.absent .avatar{opacity:.55;filter:grayscale(1)}
 .ardoise{display:block;width:100%;box-sizing:border-box;text-align:left;padding:7px 12px 8px;border:4px solid #8a5a32;border-radius:6px;background:#26332d;color:#f1efe6;box-shadow:inset 0 0 14px rgba(0,0,0,.55),0 2px 0 #5e3c20;transition:transform .12s}
@@ -340,6 +346,15 @@ div.lien{cursor:default}
 .piece.tele::after{animation:tele 3.2s steps(1) infinite}
 .notes{position:absolute;top:6px;right:54px;width:30px;height:60px;pointer-events:none;display:none}
 .compacte .notes{right:6px}
+.compacte .horiz .notes{right:54px}
+.compacte .piece.horiz{flex-direction:row;align-items:center;padding:8px}
+.compacte .horiz .infos{align-items:stretch}
+.compacte .horiz .lien,.compacte .horiz .thermo{align-self:auto}
+.compacte .horiz .val{font-size:28px}
+.compacte .horiz .ouvert-tag{justify-content:flex-start}
+.compacte .horiz .avatar{display:none}
+.compacte .horiz .bas-c{flex-direction:column;gap:6px}
+.compacte .horiz .bas-c .rond{width:44px;height:44px}
 .piece.musique .notes{display:block}
 .note{position:absolute;bottom:0;left:6px;opacity:0;animation:note 3s ease-out infinite}
 .note:nth-child(2){left:16px;animation-delay:1s}
@@ -427,7 +442,7 @@ class LaMaisonCard extends HTMLElement {
     return d === "on" || (d === "auto" && new Date().getMonth() === 11);
   }
 
-  _piece(p, compacte) {
+  _piece(p, compacte, colonnes = 1) {
     const nom = esc(p.nom);
     const rond = (id, icone, libelle, classe = "") =>
       `<button class="rond ${classe}" data-toggle="${id}" aria-label="${libelle}"><ha-icon icon="${icone}"></ha-icon></button>`;
@@ -444,7 +459,8 @@ class LaMaisonCard extends HTMLElement {
       ? `<span class="ouvert-tag" hidden><svg width="12" height="12" viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M5 3h10v18H5zM15 3l5 2v14l-5 2zM12 11h1.5v2H12z"/></svg>Ouverte</span>` : "";
     const ou = p.localisation
       ? `<button class="ou" data-info="${p.localisation}" hidden><span class="point"></span><span class="lieu"></span></button>` : "";
-    return `<div class="piece" data-piece="${p.cle}">${notes}<div class="infos">${lien}${ou}${ouvert}${thermo}</div>
+    const span = compacte ? Math.min(p.largeur, colonnes) : 1;
+    return `<div class="piece${span > 1 ? " horiz" : ""}" data-piece="${p.cle}"${span > 1 ? ` style="grid-column:span ${span}"` : ""}>${notes}<div class="infos">${lien}${ou}${ouvert}${thermo}</div>
       ${compacte ? `<div class="bas-c">${lumiere}${prise}</div>` : `<div class="boutons">${lumiere}${prise}</div>`}</div>`;
   }
 
@@ -504,10 +520,14 @@ class LaMaisonCard extends HTMLElement {
     const panneau = c.repas ? `<button class="panneau" id="panneau" hidden><span class="tableau"><span class="quand">Ce soir</span><span class="plat" id="plat-court"></span></span><span class="pied"></span></button>` : "";
     const moitie = Math.ceil(c.lampes.length / 2);
     const lampes = c.lampes.length || panneau ? `<div class="lampes">${c.lampes.slice(0, moitie).map(lampe).join("")}${panneau}${c.lampes.slice(moitie).map(lampe).join("")}</div>` : "";
-    const niveau = (liste, compacte, nom) => !liste.length ? "" : compacte
-      // rangées égales : 5 pièces sur 4 colonnes donnent 3 + 2 plutôt que 4 + 1
-      ? `<div class="niveau compacte ${nom}" style="grid-template-columns:repeat(${Math.ceil(liste.length / Math.ceil(liste.length / c.colonnes))},minmax(0,1fr))">${liste.map((p) => this._piece(p, true)).join("")}</div>`
-      : `<div class="niveau grande ${nom}">${liste.map((p) => this._piece(p, false)).join("")}</div>`;
+    const niveau = (liste, compacte, nom) => {
+      if (!liste.length) return "";
+      if (!compacte) return `<div class="niveau grande ${nom}">${liste.map((p) => this._piece(p, false)).join("")}</div>`;
+      // Avec des largeurs choisies, la grille garde « colonnes » colonnes ; sinon rangées égales
+      // (5 pièces sur 4 colonnes donnent 3 + 2 plutôt que 4 + 1).
+      const n = liste.some((p) => p.largeur > 1) ? c.colonnes : Math.ceil(liste.length / Math.ceil(liste.length / c.colonnes));
+      return `<div class="niveau compacte ${nom}" style="grid-template-columns:repeat(${n},minmax(0,1fr))">${liste.map((p) => this._piece(p, true, n)).join("")}</div>`;
+    };
     const etage = niveau(c.etage, true, "etage");
     const vide = !c.etage.length && !c.rdc.length
       ? `<div class="vide">Ajoute tes pièces dans le YAML de la carte, sous <b>etage</b> et <b>rdc</b>. Exemple complet dans la documentation.</div>` : "";

@@ -151,6 +151,7 @@ Seul `nom` est obligatoire.
 | `zones` | Pièces Home Assistant où chercher télé et enceintes (par défaut : le nom) |
 | `medias` | Liste de lecteurs, si la détection par pièce ne convient pas |
 | `photo` | Image ronde à la place de l'initiale (étage) |
+| `largeur` | Nombre de colonnes occupées (1 par défaut, jusqu'à `colonnes`). À partir de 2, la tuile passe en disposition horizontale : nom et température à gauche, boutons à droite. Avec des largeurs, chaque rangée compte `colonnes` cases |
 | `icone` | Icône à la place de l'initiale (ex. `mdi:sofa`) |
 | `initiale` | Lettre affichée à l'étage |
 
