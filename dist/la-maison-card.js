@@ -1,7 +1,7 @@
 /* La maison : carte Home Assistant qui montre la maison en coupe (pièces, lumières, chauffage, caméras, jardin).
    Aucune dépendance, aucune requête hors de Home Assistant. Tout se règle dans le YAML de la carte :
    voir le README du dépôt. Licence MIT ; police Caveat sous licence SIL OFL 1.1. */
-const VERSION = "1.6.0";
+const VERSION = "1.6.1";
 // Dossier d'où la carte est chargée (HACS ou /config/www) : la police est cherchée à côté.
 const ICI = new URL(".", import.meta.url).href;
 const DEFAUT = {
@@ -128,7 +128,7 @@ const EFFETS = {
 const TOUS_EFFETS = [...new Set(Object.values(EFFETS).flat())];
 const MODES = { eco: "Éco", comfort: "Confort", boost: "Boost", frost: "Hors-gel", safety: "Sécurité", none: "Manuel" };
 const AMPOULES = ["#ff5a5a", "#ffd166", "#5ad18a", "#6ab8ff"];
-const ETOILES = [[6, 14], [18, 40], [27, 9], [38, 30], [52, 6], [61, 38], [71, 18], [83, 8], [92, 34], [9, 64], [96, 70], [4, 100], [97, 112], [45, 22]];
+const ETOILES = [[66, 6], [76, 4], [88, 10], [96, 3], [3, 88], [12, 102], [22, 84], [29, 98], [6, 120], [71, 100], [90, 88], [95, 106], [98, 124]];
 
 const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
 const deg = (v) => (v === undefined || v === null || v === "" || isNaN(v) ? "–" : Number(v).toFixed(1).replace(".", ",") + "°");
@@ -173,7 +173,9 @@ const CSS = `
 .large .contenu{display:grid;grid-template-columns:430px 1fr}
 .large .ciel{grid-column:1 / -1}
 .large .toit{grid-column:1}
-.large .murs{grid-column:1;grid-row:3}
+.large .murs{grid-column:1;grid-row:3;display:flex;flex-direction:column}
+.large .niveau{flex:1;grid-auto-rows:1fr}
+.large .toit-btn{grid-column:1}
 .large .jardin{grid-column:2;grid-row:3;margin-right:12px;border-radius:14px 14px 0 0;padding:12px}
 .large .cameras.trois{grid-template-columns:2fr 1fr;grid-template-rows:auto auto}
 .large .cameras.trois .cam:first-child{grid-row:span 2;aspect-ratio:auto}
@@ -225,6 +227,7 @@ button{font:inherit;color:inherit;border:0;cursor:pointer;-webkit-tap-highlight-
 .toit{display:block;width:calc(100% - 24px);height:66px;margin:6px 12px 0;overflow:visible}
 .toit-btn{display:block;width:calc(100% - 24px);margin:6px 12px 0;padding:0;border:0;background:transparent;cursor:pointer;-webkit-tap-highlight-color:transparent}
 .toit-btn .toit{width:100%;margin:0}
+button:focus-visible{outline:2px solid #ffd27a;outline-offset:2px}
 .toit-btn:focus-visible{outline:2px solid #ffd27a;outline-offset:2px;border-radius:4px}
 .toit .ampoule circle{transition:fill .5s,opacity .5s}
 .toit.guirlande-off .ampoule{animation:none;opacity:1}
@@ -342,10 +345,12 @@ div.lien{cursor:default}
 .mode{display:inline-block;margin-top:2px;padding:1px 7px;border-radius:9px;border:1px solid currentColor;font-size:11px;font-weight:600;line-height:15px;opacity:.85}
 .mode.securite{background:#ff9f45;border-color:#ff9f45;color:#2b1c02;opacity:1}
 .mode:empty{display:none}
-.piece::after{content:"";position:absolute;inset:0;border-radius:6px;pointer-events:none;background:#6aa8ff;mix-blend-mode:screen;opacity:0;transition:opacity .6s}
-.piece.tele::after{animation:tele 3.2s steps(1) infinite}
+.piece::before{content:"";position:absolute;inset:0;border-radius:6px;pointer-events:none;background:radial-gradient(ellipse at 50% 35%,#7fb4ff,#4f86e6 70%);opacity:0;transition:opacity .6s}
+.piece > *{position:relative}
+.piece > .notes{position:absolute}
+.piece.tele::before{animation:tele 3.2s steps(1) infinite}
 .notes{position:absolute;top:6px;right:54px;width:30px;height:60px;pointer-events:none;display:none}
-.compacte .notes{right:6px}
+.compacte .notes{top:2px;right:2px;width:22px;height:40px}
 .compacte .horiz .notes{right:54px}
 .compacte .piece.horiz{flex-direction:row;align-items:center;padding:8px}
 .compacte .horiz .infos{align-items:stretch}
@@ -366,10 +371,10 @@ div.lien{cursor:default}
 .f-ligne{display:flex;align-items:center;gap:14px}
 .f-ligne input{flex:1;height:44px;accent-color:#ffd27a}
 .f-val{min-width:56px;text-align:right;font-size:22px;font-weight:700}
-@keyframes tele{0%{opacity:.28}13%{opacity:.46}27%{opacity:.22}41%{opacity:.38}55%{opacity:.30}70%{opacity:.5}84%{opacity:.25}}
+@keyframes tele{0%{opacity:.30}13%{opacity:.44}27%{opacity:.24}41%{opacity:.38}55%{opacity:.30}70%{opacity:.46}84%{opacity:.26}}
 @keyframes note{0%{opacity:0;transform:translate(0,0) rotate(-8deg)}20%{opacity:.9}100%{opacity:0;transform:translate(8px,-44px) rotate(10deg)}}
 @keyframes monte{from{transform:translateY(100%)}to{transform:none}}
-@media (prefers-reduced-motion:reduce){.piece.tele::after{opacity:.2}.piece.musique .note{opacity:.8}}
+@media (prefers-reduced-motion:reduce){.piece.tele::before{opacity:.3}.piece.musique .note{opacity:.8}}
 @media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}.chauffe .fumee{display:none}}
 `;
 
@@ -644,10 +649,13 @@ class LaMaisonCard extends HTMLElement {
     for (const s of Object.values(this._hass.states)) {
       const a = s.attributes, n = a.friendly_name ?? s.entity_id;
       if (s.entity_id.startsWith("sensor.")) {
-        if (a.device_class === "battery" && parseFloat(s.state) <= 10) out.push(`Pile ${Math.round(s.state)} % : ${n}`);
-        if (a.device_class === "temperature" && s.state === "unavailable") out.push(`Indisponible : ${n}`);
+        if (a.device_class === "battery" && parseFloat(s.state) <= 10) {
+          const nom = String(n).replace(/\s+(batterie|battery( level)?|niveau de batterie)$/i, "");
+          out.push(Math.round(s.state) <= 0 ? `Pile vide : ${nom}` : `Pile à ${Math.round(s.state)} % : ${nom}`);
+        }
+        if (a.device_class === "temperature" && s.state === "unavailable") out.push(`${n} indisponible`);
       }
-      if (s.entity_id.startsWith("climate.") && a.preset_mode === "safety") out.push(`Mode sécurité : ${n}`);
+      if (s.entity_id.startsWith("climate.") && a.preset_mode === "safety") out.push(`${n} en mode sécurité`);
     }
     return out.length ? out.map(esc).join("<br>") : "Rien à surveiller";
   }
