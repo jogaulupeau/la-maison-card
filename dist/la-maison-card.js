@@ -1,7 +1,7 @@
 /* La maison : carte Home Assistant qui montre la maison en coupe (pièces, lumières, chauffage, caméras, jardin).
    Aucune dépendance, aucune requête hors de Home Assistant. Tout se règle dans le YAML de la carte :
    voir le README du dépôt. Licence MIT ; polices Caveat et Bricolage Grotesque sous licence SIL OFL 1.1. */
-const VERSION = "1.8.0";
+const VERSION = "1.9.0";
 // Dossier d'où la carte est chargée (HACS ou /config/www) : la police est cherchée à côté.
 const ICI = new URL(".", import.meta.url).href;
 const DEFAUT = {
@@ -18,6 +18,7 @@ const DEFAUT = {
   style_rdc: "compact",
   colonnes: 4,
   guirlandes: [],
+  alarme: null,
   repas: null,
   ardoise: "auto",
   police_ardoise: ICI + "caveat.woff2",
@@ -94,6 +95,11 @@ function normaliser(cfg) {
       return n;
     })(),
     guirlandes: [].concat(c.guirlandes ?? []).filter((x) => x !== null && x !== false).map((e) => entite(e, "guirlandes")),
+    alarme: (() => {
+      const e = entite(c.alarme === false ? null : c.alarme, "alarme");
+      if (e && !e.startsWith("alarm_control_panel.")) throw new Error(`alarme : « ${e} » doit commencer par alarm_control_panel.`);
+      return e;
+    })(),
     repas: entite(c.repas === false ? null : c.repas, "repas"),
     police_ardoise: c.police_ardoise ? String(c.police_ardoise) : null,
     police_chiffres: c.police_chiffres ? String(c.police_chiffres) : null,
@@ -149,6 +155,9 @@ const ICONES_PIECES = [
 const iconeAuto = (nom) => ICONES_PIECES.find(([re]) => re.test(nom))?.[1];
 
 const MODES = { eco: "Éco", comfort: "Confort", boost: "Boost", frost: "Hors-gel", safety: "Sécurité", none: "Manuel" };
+// Modes d'une alarme : bit de « supported_features », suffixe du service alarm_arm_…, libellé.
+const MODES_ALARME = [[2, "away", "Absence", "mdi:shield-lock"], [1, "home", "Présence", "mdi:shield-home"], [4, "night", "Nuit", "mdi:shield-moon"],
+  [32, "vacation", "Vacances", "mdi:shield-airplane"], [16, "custom_bypass", "Personnalisé", "mdi:shield-star"]];
 const AMPOULES = ["#ff5a5a", "#ffd166", "#5ad18a", "#6ab8ff"];
 const ETOILES = [[66, 6], [76, 4], [88, 10], [96, 3], [3, 88], [12, 102], [22, 84], [29, 98], [6, 120], [71, 100], [90, 88], [95, 106], [98, 124]];
 
@@ -204,7 +213,7 @@ const CSS = `
 .large .lampes{order:3;margin-top:auto}
 .sol{display:none}
 .large .sol{display:block;grid-column:1 / -1;grid-row:4;height:14px;background:#1f3d33}
-.page{position:relative;max-width:430px;margin:0 auto;color:#eaf0ff;line-height:1.25;padding-top:12px;overflow:hidden;background:#17264a}
+.page{position:relative;max-width:430px;margin:0 auto;color:#eaf0ff;line-height:1.25;padding-top:12px;overflow:hidden;overflow:clip;background:#17264a}
 .fond{position:absolute;inset:0;transition:opacity 2s ease}
 .fond.nuit{background:#17264a}
 .fond.aube{background:linear-gradient(#2b3a72 0,#8e5a7a 90px,#e08a5c 150px,#e08a5c 100%);opacity:0}
@@ -246,6 +255,15 @@ button{font:inherit;color:inherit;border:0;cursor:pointer;-webkit-tap-highlight-
 .resume{font-size:13px;color:#e3ebff;text-shadow:0 1px 3px rgba(10,20,50,.45)}
 .off{min-height:44px;padding:0 14px;border-radius:22px;border:1px solid #c3cff0;background:#17264a;font-size:13px;white-space:nowrap;transition:background-color .3s,transform .12s}
 .off.confirmer{background:#c3cff0;color:#17264a}
+.commandes{display:flex;flex-direction:column;gap:8px;flex:none}
+.large .commandes{flex-direction:row-reverse}
+.alarme{font-variant-numeric:tabular-nums}
+.alarme.active{background:#c3cff0;color:#17264a;font-weight:600}
+.alarme.sortie{border-color:#ffd27a;color:#ffd27a}
+.alarme.attention{background:#ff9d45;border-color:#ff9d45;color:#2b1a00;font-weight:600}
+.alarme.declenchee{background:#c62f2f;border-color:#ffb3b3;color:#fff;font-weight:600;animation:sirene 1s ease-in-out infinite}
+.alarme:disabled{opacity:.7;border-style:dashed}
+@keyframes sirene{50%{background:#8f1d1d}}
 .toit{display:block;width:calc(100% - 24px);height:66px;margin:6px 12px 0;overflow:visible}
 .toit-btn{display:block;width:calc(100% - 24px);margin:6px 12px 0;padding:0;border:0;background:transparent;cursor:pointer;-webkit-tap-highlight-color:transparent}
 .toit-btn .toit{width:100%;margin:0}
@@ -391,6 +409,25 @@ div.lien{cursor:default}
 .note:nth-child(3){left:2px;animation-delay:2s}
 .feuille{position:absolute;left:0;right:0;bottom:0;z-index:5;background:#0f1a35;border-radius:20px 20px 0 0;padding:16px 16px 24px;display:flex;flex-direction:column;gap:14px;box-shadow:0 -10px 30px rgba(0,0,0,.5);animation:monte .25s ease-out}
 .feuille[hidden]{display:none}
+.feuille.f-alarme{top:0;bottom:auto;border-radius:0 0 20px 20px;padding:12px 16px 20px;box-shadow:0 10px 30px rgba(0,0,0,.5);animation-name:descend}
+.large .feuille.f-alarme{left:auto;width:350px;border-radius:0 0 0 20px}
+@keyframes descend{from{transform:translateY(-30%);opacity:0}}
+.f-alarme:focus{outline:none}
+.a-msg{font-size:14px;line-height:1.4;color:#ffb86b}
+.a-msg:empty{display:none}
+.a-corps{display:flex;flex-direction:column;gap:12px}
+.a-code{box-sizing:border-box;width:100%;height:48px;border:1px solid #5b6fa3;border-radius:12px;background:#17264a;color:#fff;font-family:inherit;font-size:22px;font-weight:600;text-align:center;letter-spacing:.3em}
+.a-code::placeholder{font-size:15px;font-weight:400;letter-spacing:0;color:#aebbe0}
+.a-touches{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
+.a-touches button{min-height:48px;border-radius:12px;background:#26375f;font-size:20px;font-weight:600}
+.a-touches button.mot{font-size:14px}
+.a-touches button:active,.a-actions button:active{transform:scale(.96)}
+.a-actions{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.a-actions button:last-child:nth-child(odd){grid-column:1 / -1}
+.a-actions button{min-height:52px;padding:0 14px;border-radius:26px;background:#c3cff0;color:#17264a;font-size:15px;font-weight:600;display:flex;align-items:center;justify-content:center;gap:8px;--mdc-icon-size:20px}
+.a-actions button:disabled{opacity:.45}
+.a-force{min-height:44px;background:transparent;border:1px solid #ff9d45;border-radius:22px;color:#ffb86b;font-size:14px}
+.a-force[hidden]{display:none}
 .f-haut{display:flex;justify-content:space-between;align-items:center;font-size:17px;font-weight:600}
 .f-fermer{min-height:44px;padding:0 16px;border-radius:22px;background:#26375f}
 .f-ligne{display:flex;align-items:center;gap:14px}
@@ -454,6 +491,7 @@ class LaMaisonCard extends HTMLElement {
   }
   disconnectedCallback() {
     clearInterval(this._timer);
+    clearTimeout(this._tic);
     window.removeEventListener("resize", this._surRedim);
     this._obs?.disconnect();
   }
@@ -530,6 +568,15 @@ class LaMaisonCard extends HTMLElement {
       const maintenant = Date.now();
       if (maintenant - (this._dernierEnvoi ?? 0) > 300) { this._dernierEnvoi = maintenant; this._envoyerIntensite(); }
     });
+    root.addEventListener("input", (ev) => { if (ev.target.id === "a-code") this._majAlarme(); });
+    root.addEventListener("keydown", (ev) => {
+      if (ev.key === "Escape") root.querySelectorAll(".feuille:not([hidden])").forEach((f) => this._fermer(f));
+      // Entrée valide le code quand il n'y a qu'une action possible.
+      if (ev.key === "Enter" && ev.target.id === "a-code") {
+        const actions = root.querySelectorAll(".a-actions button:not(:disabled)");
+        if (actions.length === 1) actions[0].click();
+      }
+    });
     root.addEventListener("change", (ev) => { if (ev.target.id === "f-curseur") this._envoyerIntensite(); });
     this._construire();
   }
@@ -589,7 +636,8 @@ class LaMaisonCard extends HTMLElement {
       <div class="voile"></div><div class="meteo">${nuages}${gouttes}${flocons}</div><div class="eclair"></div>
       <div class="contenu">
       <div class="ciel"><div><div class="temp-ext" id="ext"></div><div class="resume" id="resume"></div><div class="ouverts" id="ouverts"></div></div>
-        ${c.tout_eteindre === false ? "" : `<button class="off" data-off id="off">Tout éteindre</button>`}</div>
+        ${c.tout_eteindre === false && !c.alarme ? "" : `<div class="commandes">${c.tout_eteindre === false ? "" : `<button class="off" data-off id="off">Tout éteindre</button>`}
+          ${c.alarme ? `<button class="off alarme" id="alarme"></button>` : ""}</div>`}</div>
       <div class="toit-zone"><span class="astre soleil"></span><span class="astre lune"></span>
       ${noel && c.guirlandes.length ? `<button class="toit-btn" id="guirlandes" aria-label="Guirlandes">` : ""}
       <svg class="toit" id="toit" viewBox="0 0 366 66" preserveAspectRatio="none" aria-hidden="true">
@@ -600,6 +648,11 @@ class LaMaisonCard extends HTMLElement {
       <div class="jardin">${c.repas ? `<button class="ardoise" id="ardoise" hidden><span class="quand">Ce soir</span><span class="plat" id="plat"></span></button>` : ""}${lampes}${cameras}
         ${c.alertes ? `<div class="alertes" id="alertes"></div>` : ""}
       </div><div class="sol"></div></div>
+      ${c.alarme ? `<div class="feuille f-alarme" id="feuille-alarme" hidden tabindex="-1" role="dialog" aria-labelledby="a-titre">
+        <div class="f-haut"><span id="a-titre"></span><button class="f-fermer" data-fermer>Fermer</button></div>
+        <div class="a-msg" id="a-msg" role="status"></div>
+        <div class="a-corps" id="a-corps"></div>
+      </div>` : ""}
       <div class="feuille craie" id="feuille-repas" hidden role="dialog" aria-label="Repas de ce soir">
         <div class="f-haut"><span>Ce soir</span><button class="f-fermer" data-fermer>Fermer</button></div>
         <div class="f-plat" id="f-plat"></div>
@@ -609,6 +662,120 @@ class LaMaisonCard extends HTMLElement {
         <div class="f-haut"><span id="f-titre"></span><button class="f-fermer" data-fermer>Fermer</button></div>
         <div class="f-ligne"><input type="range" id="f-curseur" min="1" max="100" aria-label="Intensité"><span class="f-val" id="f-val"></span></div>
       </div></div>`;
+  }
+
+  _fermer(f) {
+    f.hidden = true;
+    if (f.id !== "feuille-alarme") return;
+    const code = this.shadowRoot.getElementById("a-code");
+    if (code) code.value = "";
+    this._messageAlarme = "";
+    this._forcer = null;
+    this.shadowRoot.getElementById("alarme").focus({ preventScroll: true });
+  }
+
+  /* Noms des capteurs qui ont bloqué l'activation ou déclenché l'alarme (attribut fourni par Alarmo). */
+  _capteursAlarme(a) {
+    return Object.entries(a.open_sensors ?? {}).map(([id, etat]) =>
+      (this._etat(id)?.attributes.friendly_name ?? id) + (etat === "unavailable" ? " (indisponible)" : "")).join(", ");
+  }
+
+  _majAlarme() {
+    const r = this.shadowRoot, b = r.getElementById("alarme");
+    if (!b) return;
+    const s = this._etat(this._c.alarme), a = s?.attributes ?? {}, etat = s?.state ?? "unavailable";
+    const armee = etat.startsWith("armed_"), decompte = etat === "arming" || etat === "pending";
+
+    // La porte est restée ouverte pendant le délai de sortie : l'alarme est revenue à l'arrêt sans que personne ne le voie.
+    if (this._etatAlarme === "arming" && etat === "disarmed" && a.open_sensors) this._echecAlarme = true;
+    if (etat !== "disarmed") this._echecAlarme = false;
+    this._etatAlarme = etat;
+
+    // Réponse à la dernière commande. Alarmo ne renvoie pas d'erreur pour un code refusé : l'état reste simplement le même.
+    const t = this._attente;
+    if (t) {
+      const reussi = t.mode ? etat !== "disarmed" : etat === "disarmed";
+      const bloque = t.mode && a.open_sensors && JSON.stringify(a.open_sensors) !== t.capteurs;
+      if (reussi) { this._attente = null; this._fermer(r.getElementById("feuille-alarme")); }
+      else if (bloque || t.erreur || Date.now() - t.debut > 2500) {
+        this._attente = null;
+        const champ = r.getElementById("a-code");
+        if (t.mode && a.open_sensors) {
+          this._messageAlarme = `Activation bloquée par : ${this._capteursAlarme(a)}.`;
+          this._forcer = this._hass.services?.alarmo?.arm ? t.mode : null;
+        } else {
+          this._messageAlarme = t.code ? "Code refusé." : "L'alarme n'a pas répondu à la commande. Vérifie son état dans Home Assistant.";
+          if (champ) { champ.value = ""; champ.focus({ preventScroll: true }); }
+        }
+      }
+    }
+
+    // Le compte à rebours et l'attente d'une réponse demandent un passage par seconde, le reste du temps rien ne tourne.
+    clearTimeout(this._tic);
+    if ((decompte || this._attente) && this.isConnected) this._tic = setTimeout(() => this._majAlarme(), 1000);
+    const reste = decompte && a.delay ? Math.max(0, Math.min(a.delay, Math.ceil(a.delay - (Date.now() - new Date(s.last_changed)) / 1000))) : NaN;
+    const secondes = isNaN(reste) ? "" : ` : ${reste} s`;
+    const [texte, classe] = armee ? ["Alarme activée", "active"]
+      : etat === "arming" ? ["Activation" + secondes, "sortie"]
+      : etat === "pending" ? ["Désactiver" + secondes, "attention"]
+      : etat === "triggered" ? ["Alarme déclenchée", "declenchee"]
+      : etat === "disarming" ? ["Désactivation", ""]
+      : etat !== "disarmed" ? ["Alarme indisponible", ""]
+      : this._echecAlarme ? ["Alarme non activée", "attention"] : ["Activer l'alarme", ""];
+    this._maj(b, texte);
+    ["active", "sortie", "attention", "declenchee"].forEach((x) => b.classList.toggle(x, x === classe));
+    b.disabled = ["unavailable", "unknown"].includes(etat);
+
+    const f = r.getElementById("feuille-alarme");
+    if (f.hidden) return;
+    if (b.disabled) { this._fermer(f); return; }
+    const arret = etat === "disarmed";
+    const mode = MODES_ALARME.find(([, m]) => etat === "armed_" + m)?.[2];
+    this._maj(r.getElementById("a-titre"), arret ? "Activer l'alarme" : armee ? `Alarme activée${mode ? `, mode ${mode.toLowerCase()}` : ""}` : texte);
+    this._maj(r.getElementById("a-msg"), esc(this._messageAlarme || (etat === "triggered" && a.open_sensors ? `Déclenchée par : ${this._capteursAlarme(a)}.` : "")));
+    const faut = !!a.code_format && (!arret || a.code_arm_required !== false);
+    const chiffres = a.code_format === "number";
+    const modes = MODES_ALARME.filter(([bit]) => (a.supported_features ?? 0) & bit);
+    const touches = ["1", "2", "3", "4", "5", "6", "7", "8", "9", "Effacer", "0"].map((x) =>
+      `<button data-touche="${x}"${x === "Effacer" ? ' class="mot"' : ""}>${x}</button>`).join("");
+    this._maj(r.getElementById("a-corps"), `${faut ? `<input class="a-code" id="a-code" type="password" autocomplete="off" aria-label="Code de l'alarme" placeholder="Code"${chiffres ? ' inputmode="none"' : ""}>` : ""}
+      ${faut && chiffres ? `<div class="a-touches">${touches}</div>` : ""}
+      <div class="a-actions">${arret ? modes.map(([, m, nom, icone]) =>
+        `<button data-armer="${m}"><ha-icon icon="${icone}"></ha-icon>${modes.length > 1 ? nom : "Activer"}</button>`).join("") : `<button data-desarmer>Désactiver</button>`}</div>
+      ${arret ? `<button class="a-force" data-forcer hidden>Activer sans ces capteurs</button>` : ""}`);
+    // Masqué plutôt qu'ajouté après coup : reconstruire la feuille effacerait le code déjà saisi.
+    const forcer = f.querySelector(".a-force");
+    if (forcer) forcer.hidden = !this._forcer;
+    const pret = !this._attente && (!faut || !!r.getElementById("a-code").value);
+    f.querySelectorAll(".a-actions button, .a-force").forEach((x) => { x.disabled = !pret; });
+  }
+
+  _ouvrirAlarme() {
+    const r = this.shadowRoot, f = r.getElementById("feuille-alarme");
+    const a = this._etat(this._c.alarme)?.attributes ?? {};
+    this._messageAlarme = this._echecAlarme ? `Activation bloquée par : ${this._capteursAlarme(a)}.` : "";
+    this._echecAlarme = false;
+    this._forcer = null;
+    f.hidden = false;
+    this._majAlarme();
+    (r.getElementById("a-code") ?? f.querySelector(".a-actions button"))?.focus({ preventScroll: true });
+  }
+
+  /* mode : away, home, night… pour activer ; null pour désactiver. */
+  _commanderAlarme(mode, forcer = false) {
+    const id = this._c.alarme, code = this.shadowRoot.getElementById("a-code")?.value;
+    const donnees = { entity_id: id, ...(code ? { code } : {}) };
+    const attente = this._attente = { mode, code: !!code, debut: Date.now(), capteurs: JSON.stringify(this._etat(id)?.attributes.open_sensors) };
+    this._messageAlarme = "";
+    this._forcer = null;
+    const [domaine, service] = forcer ? ["alarmo", "arm"] : ["alarm_control_panel", mode ? "alarm_arm_" + mode : "alarm_disarm"];
+    if (forcer) Object.assign(donnees, { mode: mode === "custom_bypass" ? "custom" : mode, force: true });
+    Promise.resolve().then(() => this._hass.callService(domaine, service, donnees))
+      .catch(() => { attente.erreur = true; this._majAlarme(); });
+    navigator.vibrate?.(15);
+    // Les boutons se désactivent pendant l'envoi : la feuille garde le focus, donc Échap et la tabulation.
+    this.shadowRoot.getElementById("feuille-alarme").focus({ preventScroll: true });
+    this._majAlarme();
   }
 
   _ouvrirCurseur(b) {
@@ -810,6 +977,7 @@ class LaMaisonCard extends HTMLElement {
       porte.classList.toggle("ouverte", porteOuverte);
       porte.setAttribute("aria-label", `Porte d'entrée ${porteOuverte ? "ouverte" : "fermée"}`);
     }
+    this._majAlarme();
     this._maj(r.getElementById("ouverts"), ouverts.length ? "Ouvert : " + esc(ouverts.join(", ")) : "");
     const ardoise = r.getElementById("ardoise"), panneau = r.getElementById("panneau");
     if (ardoise) {
@@ -862,7 +1030,17 @@ class LaMaisonCard extends HTMLElement {
       f.hidden = false;
       return;
     }
-    if (b.hasAttribute("data-fermer")) { b.closest(".feuille").hidden = true; return; }
+    if (b.hasAttribute("data-fermer")) { this._fermer(b.closest(".feuille")); return; }
+    if (b.id === "alarme") { this._ouvrirAlarme(); return; }
+    if (b.dataset.touche) {
+      const champ = this.shadowRoot.getElementById("a-code");
+      champ.value = b.dataset.touche === "Effacer" ? "" : champ.value + b.dataset.touche;
+      this._majAlarme();
+      return;
+    }
+    if (b.dataset.armer) { this._commanderAlarme(b.dataset.armer); return; }
+    if (b.hasAttribute("data-desarmer")) { this._commanderAlarme(null); return; }
+    if (b.hasAttribute("data-forcer")) { this._commanderAlarme(this._forcer, true); return; }
     if (b.dataset.toggle) {
       this._hass.callService("homeassistant", "toggle", { entity_id: b.dataset.toggle });
     } else if (b.dataset.page) {

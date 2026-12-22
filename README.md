@@ -105,6 +105,7 @@ lampes:
 
 porte: binary_sensor.porte_entree   # dessine la porte d'entrée, qui s'ouvre avec le capteur
 garage: binary_sensor.porte_garage  # dessine la porte du garage, qui s'enroule à l'ouverture
+alarme: alarm_control_panel.alarmo  # bouton d'activation à côté de « Tout éteindre »
 guirlandes: [switch.guirlande_facade, light.sapin]   # un appui sur le toit les allume ou les éteint
 tout_eteindre: all                  # all, une liste de lumières, ou false pour masquer le bouton
 alertes: true
@@ -123,6 +124,7 @@ zoom_max: 2.5                       # 1 pour ne jamais agrandir
 | `repas` | aucun | Capteur dont la valeur s'affiche sur l'ardoise. S'il a un attribut `url`, un appui ouvre ce lien |
 | `ardoise` | `auto` | Où montrer le repas : `panneau` (petit panneau entre les lampadaires, un appui l'agrandit), `haut` ou `bas` du jardin (grande ardoise). `auto` : panneau sur téléphone, grande ardoise en haut sur grand écran |
 | `guirlandes` | aucune | Tes vraies guirlandes (prises, lumières…) : la guirlande du toit suit leur état, et un appui sur le toit les allume ou les éteint toutes. Visible quand les décorations sont affichées |
+| `alarme` | aucune | Entité `alarm_control_panel` (Alarmo ou autre) : voir « Alarme » ci-dessous |
 | `porte` | aucun | Capteur d'ouverture de la porte d'entrée : apparaît dans la ligne « Ouvert : … » quand elle est ouverte |
 | `garage` | aucun | Capteur d'ouverture du garage : apparaît dans la ligne « Ouvert : … » quand il est ouvert |
 | `dessiner_portes` | `false` | `true` dessine en plus la porte d'entrée (qui pivote) et la porte de garage (qui s'enroule) sous la maison |
@@ -160,6 +162,15 @@ Seul `nom` est obligatoire.
 
 - `cameras` : `nom`, `camera` (obligatoire), `detecteur` (facultatif).
 - `lampes` : `nom`, `lumiere` (obligatoire).
+
+### Alarme
+
+`alarme: alarm_control_panel.alarmo` ajoute un bouton sous « Tout éteindre ». Il affiche l'état de l'alarme (arrêt, délai de sortie, activée, délai d'entrée, déclenchée), et un appui ouvre une feuille :
+
+- à l'arrêt : un bouton par mode activé dans l'alarme (absence, présence, nuit, vacances, personnalisé) ;
+- en marche : « Désactiver ».
+
+Le code n'est demandé que si l'alarme l'exige pour cette action. La carte ne l'enregistre pas. Avec Alarmo, si un capteur empêche l'activation, son nom s'affiche et « Activer sans ces capteurs » permet de l'ignorer. Si l'activation échoue à la fin du délai de sortie, le bouton indique « Alarme non activée ».
 
 Une erreur dans le YAML s'affiche en clair à la place de la carte.
 
