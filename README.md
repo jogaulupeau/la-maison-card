@@ -19,6 +19,7 @@ Aucune dépendance, aucune requête hors de Home Assistant.
 - **Présence** : sous le prénom, « À la maison », le nom de la zone (école, sport…) ou « Absent », d'après un suivi de position (Family Link, application mobile…).
 - **Télé et musique** : quand une télé est allumée, une lueur d'écran monte du bas de la fenêtre et change de couleur à chaque plan, avec une petite télé dans le coin ; des notes s'échappent quand une enceinte joue. La carte trouve seule les lecteurs rangés dans chaque pièce de Home Assistant.
 - **Four** : quand il chauffe, une lueur de braise respire en bas de la fenêtre, des étincelles montent et un petit four fume dans le coin. À activer avec `four` dans la pièce.
+- **Lave-linge** : quand il tourne, l'eau clapote en bas de la fenêtre, des bulles montent et un petit tambour tourne dans le coin. À activer avec `lave_linge` dans la pièce.
 - **Ciel** : jour, aube et nuit étoilée, nuages, pluie, neige, orage, brouillard. Le toit se couvre de neige quand il gèle, et la cheminée fume quand une pièce chauffe.
 - **Jardin** : caméras qui pulsent quand un détecteur se déclenche, lampadaires, et le repas du soir : un petit panneau d'ardoise entre les lampadaires sur téléphone (un appui l'affiche en grand), une grande ardoise sur PC et tablette.
 - **Décembre** : guirlande sur le toit et couronne. Si tu indiques tes vraies guirlandes, celle du toit suit leur état et un appui sur le toit les allume ou les éteint.
@@ -153,6 +154,7 @@ Seul `nom` est obligatoire.
 | `ouverture` | Capteur de porte ou de fenêtre : « Ouverte » s'affiche dans la pièce |
 | `localisation` | Suivi de position (`device_tracker`, `person`…) : « À la maison », le nom de la zone ou « Absent » sous le prénom ; un appui ouvre la carte |
 | `four` | Capteur du four : l'animation s'affiche quand il vaut `on`, `active`, `running`, `preheat`, `cooking`, `heating`… |
+| `lave_linge` | Capteur du lave-linge : l'animation s'affiche quand il vaut `on`, `active`, `running`, `wash`, `rinse`, `spin`… |
 | `page` | Page ouverte par un appui sur le nom |
 | `zones` | Pièces Home Assistant où chercher télé et enceintes (par défaut : le nom) |
 | `medias` | Liste de lecteurs, si la détection par pièce ne convient pas |

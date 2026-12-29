@@ -1,7 +1,7 @@
 /* La maison : carte Home Assistant qui montre la maison en coupe (pièces, lumières, chauffage, caméras, jardin).
    Aucune dépendance, aucune requête hors de Home Assistant. Tout se règle dans le YAML de la carte :
    voir le README du dépôt. Licence MIT ; polices Caveat et Bricolage Grotesque sous licence SIL OFL 1.1. */
-const VERSION = "1.10.0";
+const VERSION = "1.11.0";
 // Dossier d'où la carte est chargée (HACS ou /config/www) : la police est cherchée à côté.
 const ICI = new URL(".", import.meta.url).href;
 const DEFAUT = {
@@ -73,6 +73,7 @@ function normaliser(cfg) {
       localisation: entite(p.localisation, ou),
       ouverture: entite(p.ouverture, ou),
       four: entite(p.four, ou),
+      lave_linge: entite(p.lave_linge, ou),
       page: c.pages?.[nom] ?? (p.page ? String(p.page) : undefined),
       zones: [].concat(p.zones ?? nom).map(String),
       medias: medias?.map((m) => entite(m, ou)),
@@ -159,8 +160,8 @@ const MODES = { eco: "Éco", comfort: "Confort", boost: "Boost", frost: "Hors-ge
 // Modes d'une alarme : bit de « supported_features », suffixe du service alarm_arm_…, libellé.
 const MODES_ALARME = [[2, "away", "Absence", "mdi:shield-lock"], [1, "home", "Présence", "mdi:shield-home"], [4, "night", "Nuit", "mdi:shield-moon"],
   [32, "vacation", "Vacances", "mdi:shield-airplane"], [16, "custom_bypass", "Personnalisé", "mdi:shield-star"]];
-// États d'un four en marche : capteur oui/non, ou capteur d'état selon l'intégration (SmartThings, LocalThings, Home Connect…).
-const FOUR_EN_MARCHE = ["on", "active", "run", "running", "preheat", "preheating", "cooking", "heating", "baking"];
+// États d'un four ou d'un lave-linge en marche : capteur oui/non, ou capteur d'état selon l'intégration (SmartThings, LocalThings, Home Connect…).
+const EN_MARCHE = ["on", "active", "run", "running", "preheat", "preheating", "cooking", "heating", "baking", "wash", "washing", "rinse", "rinsing", "spin", "spinning"];
 const AMPOULES = ["#ff5a5a", "#ffd166", "#5ad18a", "#6ab8ff"];
 const ETOILES = [[66, 6], [76, 4], [88, 10], [96, 3], [3, 88], [12, 102], [22, 84], [29, 98], [6, 120], [71, 100], [90, 88], [95, 106], [98, 124]];
 
@@ -411,8 +412,31 @@ div.lien{cursor:default}
 .four-icone .vapeur{opacity:0}
 .piece.four .four-icone .vapeur{animation:four-vapeur 2.4s ease-in-out infinite}
 .piece.four .four-icone .vapeur:nth-of-type(2){animation-delay:1.2s}
+/* Lave-linge : l'eau clapote en bas de la fenêtre, des bulles montent et le tambour tourne dans le coin. */
+.linge-eau{inset:0;border-radius:2px;overflow:hidden;pointer-events:none;opacity:0;transition:opacity 1.2s}
+.piece.linge .linge-eau{opacity:1}
+.linge-eau b{position:absolute;left:-60px;right:-60px;bottom:-6px;height:36%;opacity:.6}
+.linge-eau b::before,.linge-eau b::after{content:"";position:absolute;left:0;right:0}
+.linge-eau b::before{top:0;height:8px;background:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='60' height='8'%3E%3Cpath d='M0 4Q15 -3 30 4T60 4V8H0Z' fill='%235fc4ee'/%3E%3C/svg%3E") 0 0/60px 8px repeat-x}
+.linge-eau b::after{top:7.5px;bottom:0;background:linear-gradient(#5fc4ee,#2f7fd0)}
+.linge-eau b:first-child{height:42%;opacity:.35}
+.piece.linge .linge-eau b{animation:linge-vague 2.6s linear infinite,linge-houle 5.2s ease-in-out infinite}
+.piece.linge .linge-eau b:first-child{animation:linge-vague 4.1s linear infinite reverse,linge-houle 6.4s ease-in-out infinite}
+.linge-eau i{position:absolute;bottom:6px;left:18%;width:8px;height:8px;border-radius:50%;box-sizing:border-box;border:1.2px solid rgba(255,255,255,.95);background:radial-gradient(circle at 32% 30%,#fff 0 16%,rgba(200,236,255,.4) 18%);opacity:0}
+.piece.allumee .linge-eau i{border-color:#2f7fd0}
+.piece.linge .linge-eau i{animation:linge-bulle 4.4s ease-in infinite}
+.piece.linge .linge-eau i:nth-of-type(2){left:46%;width:5px;height:5px;animation-delay:1.1s;animation-duration:3.6s}
+.piece.linge .linge-eau i:nth-of-type(3){left:78%;width:10px;height:10px;animation-delay:2s;animation-duration:5.2s}
+.piece.linge .linge-eau i:nth-of-type(4){left:64%;width:4px;height:4px;animation-delay:3s;animation-duration:3.9s}
+.linge-icone{top:6px;left:6px;width:18px;height:19px;pointer-events:none;display:none;color:inherit;opacity:.9}
+.piece.linge .linge-icone{display:block}
+.piece.linge.tele .linge-icone,.piece.linge.four .linge-icone{top:26px}
+.piece.linge.tele.four .linge-icone{top:44px}
+.linge-icone .hublot{fill:#7fd0f5}
+.linge-icone .tambour{transform-origin:9px 11.6px}
+.piece.linge .linge-icone .tambour{animation:linge-tambour 5s ease-in-out infinite}
 .piece > *{position:relative}
-.piece > .notes,.piece > .tele-icone,.piece > .four-icone,.piece > .four-lueur{position:absolute}
+.piece > .notes,.piece > .tele-icone,.piece > .four-icone,.piece > .four-lueur,.piece > .linge-icone,.piece > .linge-eau{position:absolute}
 .piece.tele::before{animation:tele-plan 11s steps(1) infinite,tele-scintille 1.3s steps(1) infinite}
 .piece.allumee.tele::before{animation:tele-plan 11s steps(1) infinite,tele-scintille-doux 1.3s steps(1) infinite}
 .piece.tele .tele-icone .ecran{animation:tele-plan 11s steps(1) infinite,tele-scintille 1.3s steps(1) infinite}
@@ -463,6 +487,10 @@ div.lien{cursor:default}
 @keyframes four-etincelle{0%{opacity:0;transform:translate(0,0)}15%{opacity:.9}55%{transform:translate(5px,-36px)}100%{opacity:0;transform:translate(-3px,-74px) scale(.4)}}
 @keyframes four-vitre{0%,100%{fill:#f0641a}35%{fill:#ff9a3a}55%{fill:#ff8128}75%{fill:#ffb050}}
 @keyframes four-vapeur{0%{opacity:0;transform:translateY(2px)}45%{opacity:.9}100%{opacity:0;transform:translateY(-2px)}}
+@keyframes linge-vague{from{translate:0}to{translate:60px}}
+@keyframes linge-houle{0%,100%{transform:translateY(2px)}50%{transform:translateY(-3px)}}
+@keyframes linge-bulle{0%{opacity:0;transform:translate(0,0) scale(.6)}15%{opacity:.95}50%{transform:translate(5px,-45px)}85%{opacity:.8}100%{opacity:0;transform:translate(-3px,-96px) scale(1.15)}}
+@keyframes linge-tambour{0%{transform:rotate(0)}45%{transform:rotate(720deg)}50%{transform:rotate(720deg)}95%,100%{transform:rotate(0)}}
 @keyframes note{0%{opacity:0;transform:translate(0,0) rotate(-8deg)}20%{opacity:.9}100%{opacity:0;transform:translate(8px,-44px) rotate(10deg)}}
 @keyframes monte{from{transform:translateY(100%)}to{transform:none}}
 @media (prefers-reduced-motion:reduce){.piece.tele::before{opacity:.6}.piece.allumee.tele::before{opacity:.5}.piece.musique .note{opacity:.8}}
@@ -567,13 +595,14 @@ class LaMaisonCard extends HTMLElement {
       ? `<button class="thermo" data-info="${p.clim}" aria-label="Thermostat ${nom}"><span class="val"></span><span class="mode"></span></button>` : "";
     const teleIcone = `<svg class="tele-icone" viewBox="0 0 18 15" aria-hidden="true"><rect x="1" y="1" width="16" height="10.5" rx="1.5" fill="none" stroke="currentColor" stroke-width="1.6"/><rect class="ecran" x="2.6" y="2.6" width="12.8" height="7.3" rx=".6"/><path d="M5.5 14h7" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>`;
     const four = p.four ? `<div class="four-lueur" aria-hidden="true"><i></i><i></i><i></i></div><svg class="four-icone" viewBox="0 0 18 23" aria-hidden="true"><path class="vapeur" d="M6.5 6c-1.6-1.6 1.4-2.6 0-4.6" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/><path class="vapeur" d="M11.5 6c-1.6-1.6 1.4-2.6 0-4.6" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/><rect x="1" y="8" width="16" height="14" rx="1.8" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M4 10.8h10" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/><rect class="vitre" x="3.6" y="13" width="10.8" height="6.4" rx=".8"/></svg>` : "";
+    const linge = p.lave_linge ? `<div class="linge-eau" aria-hidden="true"><b></b><b></b><i></i><i></i><i></i><i></i></div><svg class="linge-icone" viewBox="0 0 18 19" aria-hidden="true"><rect x="1" y="1" width="16" height="17" rx="1.8" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M4 4h4M13.4 4h.6" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/><g class="tambour"><circle class="hublot" cx="9" cy="11.6" r="4.4"/><path d="M9 11.6V7.6M9 11.6l3.5 2M9 11.6l-3.5 2" stroke="#1d4f86" stroke-width="1.3" stroke-linecap="round"/></g><circle cx="9" cy="11.6" r="4.4" fill="none" stroke="currentColor" stroke-width="1.3"/></svg>` : "";
     const notes = `<div class="notes"><svg class="note" width="12" height="16" viewBox="0 0 12 16" aria-hidden="true"><path d="M4 2l7-2v10.5a2.5 2.5 0 1 1-1.5-2.3V3.2L5.5 4.3v8.2A2.5 2.5 0 1 1 4 10.2z" fill="currentColor"/></svg><svg class="note" width="12" height="16" viewBox="0 0 12 16" aria-hidden="true"><path d="M4 2l7-2v10.5a2.5 2.5 0 1 1-1.5-2.3V3.2L5.5 4.3v8.2A2.5 2.5 0 1 1 4 10.2z" fill="currentColor"/></svg><svg class="note" width="12" height="16" viewBox="0 0 12 16" aria-hidden="true"><path d="M4 2l7-2v10.5a2.5 2.5 0 1 1-1.5-2.3V3.2L5.5 4.3v8.2A2.5 2.5 0 1 1 4 10.2z" fill="currentColor"/></svg></div>`;
     const ouvert = p.ouverture
       ? `<span class="ouvert-tag" hidden><svg width="12" height="12" viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M5 3h10v18H5zM15 3l5 2v14l-5 2zM12 11h1.5v2H12z"/></svg>Ouverte</span>` : "";
     const ou = p.localisation
       ? `<button class="ou" data-info="${p.localisation}" hidden><span class="point"></span><span class="lieu"></span></button>` : "";
     const span = compacte ? Math.min(p.largeur, colonnes) : 1;
-    return `<div class="piece${span > 1 ? " horiz" : ""}" data-piece="${p.cle}"${span > 1 ? ` style="grid-column:span ${span}"` : ""}>${four}${teleIcone}${notes}<div class="infos">${lien}${ou}${ouvert}${thermo}</div>
+    return `<div class="piece${span > 1 ? " horiz" : ""}" data-piece="${p.cle}"${span > 1 ? ` style="grid-column:span ${span}"` : ""}>${four}${linge}${teleIcone}${notes}<div class="infos">${lien}${ou}${ouvert}${thermo}</div>
       ${compacte ? `<div class="bas-c">${lumiere}${prise}</div>` : `<div class="boutons">${lumiere}${prise}</div>`}</div>`;
   }
 
@@ -932,8 +961,11 @@ class LaMaisonCard extends HTMLElement {
       el.classList.toggle("allumee", allume);
       const { tele, musique } = this._activite(p);
       el.classList.toggle("tele", tele);
-      const four = FOUR_EN_MARCHE.includes(String(this._etat(p.four)?.state).toLowerCase());
+      const enMarche = (id) => EN_MARCHE.includes(String(this._etat(id)?.state).toLowerCase());
+      const four = enMarche(p.four);
       el.classList.toggle("four", four);
+      const linge = enMarche(p.lave_linge);
+      el.classList.toggle("linge", linge);
       el.classList.toggle("musique", musique);
       const tag = el.querySelector(".ouvert-tag");
       if (tag) {
@@ -959,7 +991,7 @@ class LaMaisonCard extends HTMLElement {
         this._maj(m, this._etat(p.clim)?.state === "off" ? "Arrêt" : (MODES[a.preset_mode] ?? ""));
         m.classList.toggle("securite", a.preset_mode === "safety");
       }
-      if (p.page) el.querySelector(".lien").setAttribute("aria-label", `Ouvrir la page ${p.nom}${four ? ", four en marche" : ""}${tele ? ", télé allumée" : ""}${musique ? ", musique en cours" : ""}`);
+      if (p.page) el.querySelector(".lien").setAttribute("aria-label", `Ouvrir la page ${p.nom}${four ? ", four en marche" : ""}${linge ? ", lave-linge en marche" : ""}${tele ? ", télé allumée" : ""}${musique ? ", musique en cours" : ""}`);
       if (allume) {
         // De la braise sombre (très faible) au jaune vif (pleine puissance).
         const t = Math.pow(this._intensite(p.lumiere), 0.8);
