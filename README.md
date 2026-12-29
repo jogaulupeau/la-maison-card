@@ -18,6 +18,7 @@ Aucune dépendance, aucune requête hors de Home Assistant.
 - **Ouvertures** : une ligne « Ouvert : … » en haut de la carte et « Ouverte » dans les pièces équipées d'un détecteur, seulement quand quelque chose est ouvert. En option, porte d'entrée et porte de garage dessinées sous la maison.
 - **Présence** : sous le prénom, « À la maison », le nom de la zone (école, sport…) ou « Absent », d'après un suivi de position (Family Link, application mobile…).
 - **Télé et musique** : quand une télé est allumée, une lueur d'écran monte du bas de la fenêtre et change de couleur à chaque plan, avec une petite télé dans le coin ; des notes s'échappent quand une enceinte joue. La carte trouve seule les lecteurs rangés dans chaque pièce de Home Assistant.
+- **Four** : quand il chauffe, une lueur de braise respire en bas de la fenêtre, des étincelles montent et un petit four fume dans le coin. À activer avec `four` dans la pièce.
 - **Ciel** : jour, aube et nuit étoilée, nuages, pluie, neige, orage, brouillard. Le toit se couvre de neige quand il gèle, et la cheminée fume quand une pièce chauffe.
 - **Jardin** : caméras qui pulsent quand un détecteur se déclenche, lampadaires, et le repas du soir : un petit panneau d'ardoise entre les lampadaires sur téléphone (un appui l'affiche en grand), une grande ardoise sur PC et tablette.
 - **Décembre** : guirlande sur le toit et couronne. Si tu indiques tes vraies guirlandes, celle du toit suit leur état et un appui sur le toit les allume ou les éteint.
@@ -85,6 +86,7 @@ rdc:            # comme l'étage ; style_rdc: grand pour de grandes tuiles
   - nom: Cuisine
     icone: mdi:silverware-fork-knife
     lumiere: light.cuisine
+    four: binary_sensor.four_en_marche
   - nom: Salon
     thermostat: climate.salon
     lumiere: light.salon
@@ -150,6 +152,7 @@ Seul `nom` est obligatoire.
 | `prise` | Bouton prise (rez-de-chaussée) |
 | `ouverture` | Capteur de porte ou de fenêtre : « Ouverte » s'affiche dans la pièce |
 | `localisation` | Suivi de position (`device_tracker`, `person`…) : « À la maison », le nom de la zone ou « Absent » sous le prénom ; un appui ouvre la carte |
+| `four` | Capteur du four : l'animation s'affiche quand il vaut `on`, `active`, `running`, `preheat`, `cooking`, `heating`… |
 | `page` | Page ouverte par un appui sur le nom |
 | `zones` | Pièces Home Assistant où chercher télé et enceintes (par défaut : le nom) |
 | `medias` | Liste de lecteurs, si la détection par pièce ne convient pas |

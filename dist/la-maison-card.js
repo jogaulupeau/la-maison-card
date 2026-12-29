@@ -1,7 +1,7 @@
 /* La maison : carte Home Assistant qui montre la maison en coupe (pièces, lumières, chauffage, caméras, jardin).
    Aucune dépendance, aucune requête hors de Home Assistant. Tout se règle dans le YAML de la carte :
    voir le README du dépôt. Licence MIT ; polices Caveat et Bricolage Grotesque sous licence SIL OFL 1.1. */
-const VERSION = "1.9.0";
+const VERSION = "1.10.0";
 // Dossier d'où la carte est chargée (HACS ou /config/www) : la police est cherchée à côté.
 const ICI = new URL(".", import.meta.url).href;
 const DEFAUT = {
@@ -72,6 +72,7 @@ function normaliser(cfg) {
       prise: entite(p.prise, ou),
       localisation: entite(p.localisation, ou),
       ouverture: entite(p.ouverture, ou),
+      four: entite(p.four, ou),
       page: c.pages?.[nom] ?? (p.page ? String(p.page) : undefined),
       zones: [].concat(p.zones ?? nom).map(String),
       medias: medias?.map((m) => entite(m, ou)),
@@ -158,6 +159,8 @@ const MODES = { eco: "Éco", comfort: "Confort", boost: "Boost", frost: "Hors-ge
 // Modes d'une alarme : bit de « supported_features », suffixe du service alarm_arm_…, libellé.
 const MODES_ALARME = [[2, "away", "Absence", "mdi:shield-lock"], [1, "home", "Présence", "mdi:shield-home"], [4, "night", "Nuit", "mdi:shield-moon"],
   [32, "vacation", "Vacances", "mdi:shield-airplane"], [16, "custom_bypass", "Personnalisé", "mdi:shield-star"]];
+// États d'un four en marche : capteur oui/non, ou capteur d'état selon l'intégration (SmartThings, LocalThings, Home Connect…).
+const FOUR_EN_MARCHE = ["on", "active", "run", "running", "preheat", "preheating", "cooking", "heating", "baking"];
 const AMPOULES = ["#ff5a5a", "#ffd166", "#5ad18a", "#6ab8ff"];
 const ETOILES = [[66, 6], [76, 4], [88, 10], [96, 3], [3, 88], [12, 102], [22, 84], [29, 98], [6, 120], [71, 100], [90, 88], [95, 106], [98, 124]];
 
@@ -388,8 +391,28 @@ div.lien{cursor:default}
 .tele-icone{position:absolute;top:6px;left:6px;width:18px;height:15px;pointer-events:none;display:none;color:inherit;opacity:.85}
 .piece.tele .tele-icone{display:block}
 .tele-icone .ecran{fill:#a9cbff}
+/* Four : la porte vitrée rougeoie en bas de la fenêtre, la chaleur monte et la lueur respire. */
+.four-lueur{inset:0;border-radius:2px;overflow:hidden;pointer-events:none;opacity:0;transition:opacity 1.2s}
+.piece.four .four-lueur{opacity:1}
+.four-lueur::before{content:"";position:absolute;inset:0;background:radial-gradient(ellipse 85% 58% at 50% 100%,rgba(255,196,92,.95) 0%,rgba(255,122,38,.72) 30%,rgba(226,58,16,.28) 56%,rgba(226,58,16,0) 76%);transform-origin:50% 100%;opacity:.7}
+.piece.allumee .four-lueur::before{background:radial-gradient(ellipse 85% 58% at 50% 100%,rgba(240,72,10,.8) 0%,rgba(244,96,20,.5) 34%,rgba(244,96,20,0) 76%)}
+.piece.four .four-lueur::before{animation:four-braise 3.6s ease-in-out infinite}
+.four-lueur i{position:absolute;bottom:4px;width:5px;height:5px;border-radius:3px;background:#ffd08a;opacity:0}
+.piece.allumee .four-lueur i{background:#c93a00}
+.piece.four .four-lueur i{animation:four-etincelle 4.2s ease-out infinite}
+.four-lueur i:nth-child(1){left:24%}
+.piece.four .four-lueur i:nth-child(2){left:52%;width:4px;height:4px;animation-delay:1.5s;animation-duration:3.7s}
+.piece.four .four-lueur i:nth-child(3){left:74%;width:3px;height:3px;animation-delay:2.7s;animation-duration:4.8s}
+.four-icone{top:0;left:6px;width:18px;height:23px;pointer-events:none;display:none;color:inherit;opacity:.9}
+.piece.four .four-icone{display:block}
+.piece.four.tele .four-icone{top:19px}
+.four-icone .vitre{fill:#ff8a2b}
+.piece.four .four-icone .vitre{animation:four-vitre 3.6s ease-in-out infinite}
+.four-icone .vapeur{opacity:0}
+.piece.four .four-icone .vapeur{animation:four-vapeur 2.4s ease-in-out infinite}
+.piece.four .four-icone .vapeur:nth-of-type(2){animation-delay:1.2s}
 .piece > *{position:relative}
-.piece > .notes,.piece > .tele-icone{position:absolute}
+.piece > .notes,.piece > .tele-icone,.piece > .four-icone,.piece > .four-lueur{position:absolute}
 .piece.tele::before{animation:tele-plan 11s steps(1) infinite,tele-scintille 1.3s steps(1) infinite}
 .piece.allumee.tele::before{animation:tele-plan 11s steps(1) infinite,tele-scintille-doux 1.3s steps(1) infinite}
 .piece.tele .tele-icone .ecran{animation:tele-plan 11s steps(1) infinite,tele-scintille 1.3s steps(1) infinite}
@@ -436,6 +459,10 @@ div.lien{cursor:default}
 @keyframes tele-plan{0%{filter:none}17%{filter:hue-rotate(-28deg) brightness(1.15)}31%{filter:hue-rotate(160deg) saturate(.85)}44%{filter:brightness(.8)}57%{filter:hue-rotate(-65deg) saturate(.45) brightness(1.3)}71%{filter:hue-rotate(35deg)}86%{filter:hue-rotate(190deg) saturate(1.1) brightness(.9)}}
 @keyframes tele-scintille{0%{opacity:.66}17%{opacity:.8}29%{opacity:.6}46%{opacity:.74}63%{opacity:.56}81%{opacity:.78}}
 @keyframes tele-scintille-doux{0%{opacity:.5}17%{opacity:.62}29%{opacity:.46}46%{opacity:.58}63%{opacity:.44}81%{opacity:.6}}
+@keyframes four-braise{0%,100%{opacity:.62;transform:scaleY(.94)}35%{opacity:.86;transform:scaleY(1.05)}55%{opacity:.76;transform:scaleY(1)}75%{opacity:.95;transform:scaleY(1.08)}}
+@keyframes four-etincelle{0%{opacity:0;transform:translate(0,0)}15%{opacity:.9}55%{transform:translate(5px,-36px)}100%{opacity:0;transform:translate(-3px,-74px) scale(.4)}}
+@keyframes four-vitre{0%,100%{fill:#f0641a}35%{fill:#ff9a3a}55%{fill:#ff8128}75%{fill:#ffb050}}
+@keyframes four-vapeur{0%{opacity:0;transform:translateY(2px)}45%{opacity:.9}100%{opacity:0;transform:translateY(-2px)}}
 @keyframes note{0%{opacity:0;transform:translate(0,0) rotate(-8deg)}20%{opacity:.9}100%{opacity:0;transform:translate(8px,-44px) rotate(10deg)}}
 @keyframes monte{from{transform:translateY(100%)}to{transform:none}}
 @media (prefers-reduced-motion:reduce){.piece.tele::before{opacity:.6}.piece.allumee.tele::before{opacity:.5}.piece.musique .note{opacity:.8}}
@@ -539,13 +566,14 @@ class LaMaisonCard extends HTMLElement {
     const thermo = p.clim
       ? `<button class="thermo" data-info="${p.clim}" aria-label="Thermostat ${nom}"><span class="val"></span><span class="mode"></span></button>` : "";
     const teleIcone = `<svg class="tele-icone" viewBox="0 0 18 15" aria-hidden="true"><rect x="1" y="1" width="16" height="10.5" rx="1.5" fill="none" stroke="currentColor" stroke-width="1.6"/><rect class="ecran" x="2.6" y="2.6" width="12.8" height="7.3" rx=".6"/><path d="M5.5 14h7" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>`;
+    const four = p.four ? `<div class="four-lueur" aria-hidden="true"><i></i><i></i><i></i></div><svg class="four-icone" viewBox="0 0 18 23" aria-hidden="true"><path class="vapeur" d="M6.5 6c-1.6-1.6 1.4-2.6 0-4.6" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/><path class="vapeur" d="M11.5 6c-1.6-1.6 1.4-2.6 0-4.6" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/><rect x="1" y="8" width="16" height="14" rx="1.8" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M4 10.8h10" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/><rect class="vitre" x="3.6" y="13" width="10.8" height="6.4" rx=".8"/></svg>` : "";
     const notes = `<div class="notes"><svg class="note" width="12" height="16" viewBox="0 0 12 16" aria-hidden="true"><path d="M4 2l7-2v10.5a2.5 2.5 0 1 1-1.5-2.3V3.2L5.5 4.3v8.2A2.5 2.5 0 1 1 4 10.2z" fill="currentColor"/></svg><svg class="note" width="12" height="16" viewBox="0 0 12 16" aria-hidden="true"><path d="M4 2l7-2v10.5a2.5 2.5 0 1 1-1.5-2.3V3.2L5.5 4.3v8.2A2.5 2.5 0 1 1 4 10.2z" fill="currentColor"/></svg><svg class="note" width="12" height="16" viewBox="0 0 12 16" aria-hidden="true"><path d="M4 2l7-2v10.5a2.5 2.5 0 1 1-1.5-2.3V3.2L5.5 4.3v8.2A2.5 2.5 0 1 1 4 10.2z" fill="currentColor"/></svg></div>`;
     const ouvert = p.ouverture
       ? `<span class="ouvert-tag" hidden><svg width="12" height="12" viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M5 3h10v18H5zM15 3l5 2v14l-5 2zM12 11h1.5v2H12z"/></svg>Ouverte</span>` : "";
     const ou = p.localisation
       ? `<button class="ou" data-info="${p.localisation}" hidden><span class="point"></span><span class="lieu"></span></button>` : "";
     const span = compacte ? Math.min(p.largeur, colonnes) : 1;
-    return `<div class="piece${span > 1 ? " horiz" : ""}" data-piece="${p.cle}"${span > 1 ? ` style="grid-column:span ${span}"` : ""}>${teleIcone}${notes}<div class="infos">${lien}${ou}${ouvert}${thermo}</div>
+    return `<div class="piece${span > 1 ? " horiz" : ""}" data-piece="${p.cle}"${span > 1 ? ` style="grid-column:span ${span}"` : ""}>${four}${teleIcone}${notes}<div class="infos">${lien}${ou}${ouvert}${thermo}</div>
       ${compacte ? `<div class="bas-c">${lumiere}${prise}</div>` : `<div class="boutons">${lumiere}${prise}</div>`}</div>`;
   }
 
@@ -904,6 +932,8 @@ class LaMaisonCard extends HTMLElement {
       el.classList.toggle("allumee", allume);
       const { tele, musique } = this._activite(p);
       el.classList.toggle("tele", tele);
+      const four = FOUR_EN_MARCHE.includes(String(this._etat(p.four)?.state).toLowerCase());
+      el.classList.toggle("four", four);
       el.classList.toggle("musique", musique);
       const tag = el.querySelector(".ouvert-tag");
       if (tag) {
@@ -929,7 +959,7 @@ class LaMaisonCard extends HTMLElement {
         this._maj(m, this._etat(p.clim)?.state === "off" ? "Arrêt" : (MODES[a.preset_mode] ?? ""));
         m.classList.toggle("securite", a.preset_mode === "safety");
       }
-      if (p.page) el.querySelector(".lien").setAttribute("aria-label", `Ouvrir la page ${p.nom}${tele ? ", télé allumée" : ""}${musique ? ", musique en cours" : ""}`);
+      if (p.page) el.querySelector(".lien").setAttribute("aria-label", `Ouvrir la page ${p.nom}${four ? ", four en marche" : ""}${tele ? ", télé allumée" : ""}${musique ? ", musique en cours" : ""}`);
       if (allume) {
         // De la braise sombre (très faible) au jaune vif (pleine puissance).
         const t = Math.pow(this._intensite(p.lumiere), 0.8);
