@@ -180,6 +180,38 @@ Le code n'est demandé que si l'alarme l'exige pour cette action. La carte ne l'
 
 Une erreur dans le YAML s'affiche en clair à la place de la carte.
 
+## Carte de consommation des chauffages
+
+Le même fichier fournit une seconde carte, `custom:la-maison-conso-card` : total du jour en kWh et en euros, 7 derniers jours, et classement des pièces de la plus gourmande à la moins gourmande. Un appui sur un jour affiche son détail, un appui sur une pièce ouvre l'historique de son compteur, et une flamme signale les pièces qui chauffent.
+
+Elle lit les statistiques de Home Assistant (celles du tableau Énergie) : l'historique est là dès l'installation.
+
+```yaml
+type: custom:la-maison-conso-card
+prix: 0.20                          # € par kWh (heures pleines)
+prix_creux: 0.15                    # facultatif, avec heures_creuses
+heures_creuses: "1:22-6:22, 13:52-16:52"
+pieces:
+  - nom: Salon
+    energie:
+      - sensor.radiateur_1_consommation
+      - sensor.radiateur_2_consommation
+  - nom: Entrée
+    energie: sensor.thermostat_entree_energy
+    estime: true
+    coefficient: 1.5
+```
+
+| Réglage | Par défaut | Effet |
+|---|---|---|
+| `titre` | `Chauffage` | Titre, ou `false` |
+| `prix` | tarif du tableau Énergie | Prix du kWh. Sans prix connu, la carte n'affiche que les kWh |
+| `prix_creux`, `heures_creuses` | aucun | Tarif heures creuses et ses plages. Les statistiques étant horaires, une heure à cheval sur deux tarifs est répartie au prorata |
+| `jours` | `7` | Nombre de jours affichés (2 à 14) |
+| `pieces` | détection | Sans cette liste, la carte prend les modules fil pilote NodOn SIN-4-FP et les capteurs dont l'identifiant contient `fil_pilote`, `pilote_` ou `radiateur`, rangés par pièce |
+
+Pour chaque pièce : `nom`, `energie` (un ou plusieurs compteurs en kWh), `puissance` (capteurs en W ; par défaut ceux du même appareil), `estime: true` pour afficher « estimé » à côté du nom, et `coefficient` pour multiplier le compteur. Versatile Thermostat estime souvent avec une puissance de 1 kW : mets alors la puissance réelle du radiateur en kW.
+
 ## Licence
 
 Code sous licence MIT. Les polices Caveat (`dist/caveat.woff2`) et Bricolage Grotesque (`dist/bricolage.woff2`) sont distribuées sous licence SIL Open Font License 1.1 : voir `dist/caveat-LICENCE.txt` et `dist/bricolage-LICENCE.txt`.

@@ -1,7 +1,7 @@
 /* La maison : carte Home Assistant qui montre la maison en coupe (pièces, lumières, chauffage, caméras, jardin).
    Aucune dépendance, aucune requête hors de Home Assistant. Tout se règle dans le YAML de la carte :
    voir le README du dépôt. Licence MIT ; polices Caveat et Bricolage Grotesque sous licence SIL OFL 1.1. */
-const VERSION = "1.12.0";
+const VERSION = "1.13.0";
 // Dossier d'où la carte est chargée (HACS ou /config/www) : la police est cherchée à côté.
 const ICI = new URL(".", import.meta.url).href;
 const DEFAUT = {
@@ -1131,4 +1131,290 @@ window.customCards = window.customCards || [];
 console.info(`%c LA-MAISON-CARD %c ${VERSION} `, "background:#17264a;color:#ffd27a;font-weight:700", "background:#ffd27a;color:#17264a");
 if (!window.customCards.some((x) => x.type === "la-maison-card")) {
   window.customCards.push({ type: "la-maison-card", name: "La maison", description: "La maison en coupe : pièces, lumières, chauffage, caméras et jardin." });
+}
+
+/* ───────── Carte de consommation des chauffages ─────────
+   Lit les statistiques longue durée de Home Assistant (les mêmes que le tableau Énergie) et y ajoute l'heure en cours. */
+const DEFAUT_CONSO = { titre: "Chauffage", prix: null, prix_creux: null, heures_creuses: null, pieces: null, jours: 7 };
+// Capteurs recalculés par Home Assistant : les compter en plus des modules doublerait la consommation.
+const RECALCULES = ["template", "group", "utility_meter", "integration", "min_max", "statistics", "derivative", "filter", "powercalc", "versatile_thermostat"];
+const HEURE = 3600000;
+
+function normaliserConso(cfg) {
+  const c = { ...DEFAUT_CONSO, ...(cfg || {}) };
+  const nombre = (cle) => {
+    if (c[cle] === null || c[cle] === undefined || c[cle] === "") return null;
+    const n = Number(String(c[cle]).replace(",", "."));
+    if (!(n >= 0)) throw new Error(`« ${cle} » doit être un nombre, par exemple 0.20.`);
+    return n;
+  };
+  const prix = nombre("prix"), prix_creux = nombre("prix_creux");
+  const plages = [].concat(c.heures_creuses ?? []).flatMap((x) => String(x).split(",")).map((x) => {
+    const m = /^\s*(\d{1,2})[:h](\d{2})?\s*-\s*(\d{1,2})[:h](\d{2})?\s*$/.exec(x);
+    const a = m && m[1] * 60 + Number(m[2] ?? 0), b = m && m[3] * 60 + Number(m[4] ?? 0);
+    if (!m || a > 1440 || b > 1440) throw new Error(`heures_creuses : « ${x} » doit s'écrire "22:30-06:30", entre guillemets.`);
+    return [a, b];
+  });
+  if ((prix_creux !== null) !== (plages.length > 0)) throw new Error("« prix_creux » et « heures_creuses » vont ensemble : il en manque un.");
+  if (prix_creux !== null && prix === null) throw new Error("Avec « prix_creux », indique aussi « prix » (heures pleines).");
+  const jours = Number(c.jours);
+  if (!Number.isInteger(jours) || jours < 2 || jours > 14) throw new Error("« jours » doit être un nombre entier de 2 à 14.");
+  let pieces = null;
+  if (c.pieces !== null && c.pieces !== undefined) {
+    if (!Array.isArray(c.pieces)) throw new Error("« pieces » doit être une liste : chaque élément commence par un tiret.");
+    pieces = c.pieces.map((p, i) => {
+      if (!p?.nom) throw new Error(`pieces, élément ${i + 1} : il manque « nom ».`);
+      const lire = (cle) => [].concat(p[cle] ?? []).map((e) => {
+        if (!/^sensor\.[a-z0-9_]+$/.test(e)) throw new Error(`pieces, ${p.nom} : « ${e} » n'est pas un capteur (exemple : sensor.salon_consommation).`);
+        return e;
+      });
+      const energie = lire("energie");
+      if (!energie.length) throw new Error(`pieces, ${p.nom} : il manque « energie ».`);
+      const coefficient = Number(p.coefficient ?? 1);
+      if (!(coefficient > 0)) throw new Error(`pieces, ${p.nom} : « coefficient » doit être un nombre supérieur à 0.`);
+      return { nom: String(p.nom), energie, puissance: lire("puissance"), coefficient, estime: p.estime === true };
+    });
+  }
+  return { titre: c.titre === false ? "" : String(c.titre ?? ""), prix, prix_creux, plages, pieces, jours };
+}
+
+/* Part (0 à 1) de l'heure commençant à « date » située en heures creuses. */
+function partCreuse(date, plages) {
+  const d = date.getHours() * 60 + date.getMinutes(), f = d + 60;
+  let m = 0;
+  for (const [a, b] of plages) {
+    for (const [x, y] of a < b ? [[a, b]] : [[a, 1440], [0, b]]) {
+      for (const j of [0, 1440]) m += Math.max(0, Math.min(f, y + j) - Math.max(d, x + j));
+    }
+  }
+  return Math.min(1, m / 60);
+}
+
+const cleJour = (d) => `${d.getFullYear()}-${d.getMonth()}-${d.getDate()}`;
+
+const CSS_CONSO = `
+:host{display:block}
+ha-card{padding:16px;color:var(--primary-text-color);--conso:#dd7426;box-sizing:border-box;height:100%}
+button{font:inherit;color:inherit;background:none;border:0;padding:0;margin:0;text-align:inherit;cursor:pointer;-webkit-tap-highlight-color:transparent}
+button:focus-visible{outline:2px solid var(--conso);outline-offset:2px;border-radius:6px}
+.haut{display:flex;justify-content:space-between;align-items:baseline;gap:12px}
+.titre{font-size:16px;font-weight:500}
+.direct{font-size:13px;color:var(--secondary-text-color);white-space:nowrap;display:flex;align-items:center;gap:6px}
+.direct i{width:8px;height:8px;border-radius:4px;background:var(--conso)}
+.total{display:flex;align-items:baseline;flex-wrap:wrap;gap:2px 14px;margin-top:10px}
+.kwh{font-size:36px;font-weight:600;line-height:1.1}
+.kwh small{font-size:18px;font-weight:500;margin-left:4px}
+.euros{font-size:22px;font-weight:500}
+.quand{font-size:13px;color:var(--secondary-text-color);margin-top:2px}
+.jours{display:flex;gap:6px;margin:16px 0 4px}
+.jour{flex:1;min-width:0;display:flex;flex-direction:column;align-items:stretch;text-align:center;font-size:12px}
+.zone{height:84px;display:flex;flex-direction:column;justify-content:flex-end;align-items:center;border-bottom:1px solid var(--divider-color)}
+.zone b{font-weight:400;color:var(--secondary-text-color);margin-bottom:3px}
+.zone span{display:block;width:100%;max-width:24px;border-radius:4px 4px 0 0;background:var(--conso);opacity:.42;transition:opacity .2s,height .4s}
+.jour:hover .zone span{opacity:.7}
+.jour[aria-pressed=true] .zone span{opacity:1}
+.jour em{font-style:normal;color:var(--secondary-text-color);padding-top:5px}
+.jour[aria-pressed=true] em,.jour[aria-pressed=true] b{color:var(--primary-text-color);font-weight:600}
+.pieces{margin-top:12px}
+.piece{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:5px 10px;width:100%;padding:7px 0;font-size:14px}
+.nom{display:flex;align-items:center;gap:6px;min-width:0}
+.nom span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.nom small{font-size:12px;color:var(--secondary-text-color)}
+.nom ha-icon{--mdc-icon-size:16px;color:var(--conso);flex:none}
+.val{font-variant-numeric:tabular-nums;white-space:nowrap}
+.val small{font-size:13px;color:var(--secondary-text-color);margin-left:8px}
+.piste{grid-column:1/-1;height:6px;border-radius:3px;background:var(--divider-color);overflow:hidden}
+.piste span{display:block;height:100%;border-radius:3px;background:var(--conso);transition:width .4s}
+.note{font-size:13px;line-height:1.45;color:var(--secondary-text-color);margin-top:10px}
+@media (prefers-reduced-motion:reduce){.zone span,.piste span{transition:none}}
+`;
+
+class LaMaisonConsoCard extends HTMLElement {
+  setConfig(config) {
+    this._c = normaliserConso(config);
+    this._stats = this._erreur = this._vu = this._cache = null;
+    this._jour = 0;
+    if (this._hass && this.isConnected) { this._charger(); this._render(); }
+  }
+  getCardSize() { return 8; }
+  getGridOptions() { return { columns: 12, min_columns: 6, rows: "auto" }; }
+  static getStubConfig() { return {}; }
+
+  set hass(hass) {
+    const premier = !this._hass;
+    this._hass = hass;
+    if (premier && this.isConnected) this._charger();
+    this._render();
+  }
+  connectedCallback() {
+    this._timer = setInterval(() => this._charger(), 300000);
+    if (this._hass) { this._charger(); this._render(); }
+  }
+  disconnectedCallback() { clearInterval(this._timer); }
+
+  /* Pièces et capteurs : la liste du YAML, sinon les modules de chauffage trouvés dans Home Assistant, rangés par pièce. */
+  _pieces() {
+    const h = this._hass;
+    if (this._cache?.e === h.entities && this._cache.d === h.devices && this._cache.a === h.areas && this._cache.n === Object.keys(h.states).length) return this._cache.r;
+    const r = this._c.pieces ? this._c.pieces.map((p) => ({ ...p, puissance: p.puissance.length ? p.puissance : this._puissances(p.energie) })) : this._trouver();
+    this._cache = { e: h.entities, d: h.devices, a: h.areas, n: Object.keys(h.states).length, r };
+    return r;
+  }
+
+  /* Capteurs de puissance posés sur les mêmes appareils que ces compteurs. */
+  _puissances(energie) {
+    const { entities = {}, states } = this._hass;
+    const appareils = new Set(energie.filter((id) => !RECALCULES.includes(entities[id]?.platform)).map((id) => entities[id]?.device_id).filter(Boolean));
+    return Object.keys(entities).filter((id) => id.startsWith("sensor.") && appareils.has(entities[id].device_id)
+      && states[id]?.attributes.device_class === "power" && !RECALCULES.includes(entities[id].platform));
+  }
+
+  _trouver() {
+    const h = this._hass;
+    const parPiece = new Map();
+    for (const [id, ent] of Object.entries(h.entities ?? {})) {
+      const st = h.states[id];
+      if (!st || !id.startsWith("sensor.") || RECALCULES.includes(ent.platform)) continue;
+      const genre = st.attributes.device_class;
+      if (genre !== "energy" && genre !== "power") continue;
+      const app = h.devices?.[ent.device_id];
+      if (!/SIN-4-FP/i.test(`${app?.model ?? ""} ${app?.model_id ?? ""}`) && !/fil_pilote|pilote_|radiateur/.test(id)) continue;
+      const zone = h.areas?.[ent.area_id ?? app?.area_id];
+      const nom = zone?.name ?? app?.name_by_user ?? app?.name ?? st.attributes.friendly_name ?? id;
+      if (!parPiece.has(nom)) parPiece.set(nom, { nom, energie: [], puissance: [], coefficient: 1, estime: false });
+      parPiece.get(nom)[genre === "energy" ? "energie" : "puissance"].push(id);
+    }
+    return [...parPiece.values()].filter((p) => p.energie.length);
+  }
+
+  _kwh(id) {
+    const st = this._hass.states[id], v = parseFloat(st?.state);
+    if (isNaN(v)) return null;
+    return v * ({ Wh: 0.001, kWh: 1, MWh: 1000 }[st.attributes.unit_of_measurement] ?? 1);
+  }
+
+  async _charger() {
+    const ids = this._pieces().flatMap((p) => p.energie);
+    if (!ids.length) return;
+    const jeton = (this._jeton = {});
+    const debut = new Date();
+    debut.setHours(0, 0, 0, 0);
+    debut.setDate(debut.getDate() - this._c.jours + 1);
+    try {
+      const [stats, tarif] = await Promise.all([
+        this._hass.callWS({ type: "recorder/statistics_during_period", start_time: debut.toISOString(), statistic_ids: ids, period: "hour", types: ["change", "state"], units: { energy: "kWh" } }),
+        this._c.prix !== null || this._tarif ? this._tarif : this._hass.callWS({ type: "energy/get_prefs" }).then((p) => {
+          const reseau = (p.energy_sources ?? []).filter((s) => s.type === "grid").flatMap((s) => s.flow_from ?? [s]);
+          // Plusieurs index (heures pleines et creuses) : impossible de savoir lequel appliquer au chauffage.
+          return reseau.length === 1 ? reseau[0] : null;
+        }).catch(() => null),
+      ]);
+      if (jeton !== this._jeton) return;
+      this._stats = stats;
+      this._tarif = tarif;
+      this._erreur = null;
+    } catch (e) {
+      if (jeton !== this._jeton) return;
+      this._erreur = e?.message ?? String(e);
+    }
+    this._vu = null;
+    this._render();
+  }
+
+  _prix() {
+    if (this._c.prix !== null) return this._c.prix;
+    const t = this._tarif;
+    const p = t?.entity_energy_price ? parseFloat(this._hass.states[t.entity_energy_price]?.state) : t?.number_energy_price;
+    return typeof p === "number" && p > 0 ? p : null;
+  }
+
+  /* Consommation et coût de chaque pièce, jour par jour (0 = aujourd'hui, 1 = hier…). */
+  _calculer(pieces) {
+    const rang = new Map(), n = this._c.jours, prix = this._prix();
+    for (let i = 0; i < n; i++) { const d = new Date(); d.setHours(12, 0, 0, 0); d.setDate(d.getDate() - i); rang.set(cleJour(d), i); }
+    const tarif = (date) => {
+      if (this._c.prix_creux === null) return prix ?? 0;
+      const part = partCreuse(date, this._c.plages);
+      return part * this._c.prix_creux + (1 - part) * prix;
+    };
+    const maintenant = new Date();
+    maintenant.setMinutes(0, 0, 0);
+    return pieces.map((p) => {
+      const kwh = Array(n).fill(0), euros = Array(n).fill(0);
+      const ajouter = (v, date) => {
+        const i = rang.get(cleJour(date));
+        if (i === undefined || !(v > 0)) return;
+        v *= p.coefficient;
+        kwh[i] += v; euros[i] += v * tarif(date);
+      };
+      for (const id of p.energie) {
+        const lignes = this._stats?.[id] ?? [];
+        for (const l of lignes) ajouter(l.change, new Date(l.start));
+        // Depuis la dernière heure enregistrée : écart entre le compteur et la dernière statistique.
+        const fin = lignes[lignes.length - 1]?.state, direct = this._kwh(id);
+        if (typeof fin === "number" && direct !== null) ajouter(direct >= fin ? direct - fin : direct, maintenant);
+      }
+      const watts = p.puissance.reduce((s, id) => {
+        const st = this._hass.states[id], v = parseFloat(st?.state);
+        return s + (isNaN(v) ? 0 : v * (st.attributes.unit_of_measurement === "kW" ? 1000 : 1));
+      }, 0);
+      return { ...p, kwh, euros, watts, muet: p.energie.filter((id) => this._kwh(id) === null).length };
+    });
+  }
+
+  _render() {
+    if (!this._hass || !this._c) return;
+    const h = this._hass;
+    const pieces = this._pieces();
+    // Rien n'est redessiné tant que les capteurs affichés n'ont pas bougé.
+    const vu = pieces.flatMap((p) => [p.nom, ...p.energie, ...p.puissance].map((id) => h.states[id]?.state ?? id)).join("|") + `|${this._jour}|${new Date().getHours()}|${!!this._stats}|${this._erreur}|${this._prix()}`;
+    if (vu === this._vu) return;
+    this._vu = vu;
+    if (!this.shadowRoot) {
+      this.attachShadow({ mode: "open" }).innerHTML = `<style>${CSS_CONSO}</style><ha-card></ha-card>`;
+      this.shadowRoot.addEventListener("click", (ev) => {
+        const b = ev.target.closest("button");
+        if (b?.dataset.jour) { this._jour = Number(b.dataset.jour); this._render(); this.shadowRoot.querySelector(`[data-jour="${this._jour}"]`)?.focus({ preventScroll: true }); }
+        if (b?.dataset.info) this.dispatchEvent(new CustomEvent("hass-more-info", { detail: { entityId: b.dataset.info }, bubbles: true, composed: true }));
+      });
+    }
+    const carte = this.shadowRoot.querySelector("ha-card");
+    const langue = h.locale?.language ?? "fr";
+    const nb = (v, d = 1) => v.toLocaleString(langue, { minimumFractionDigits: d, maximumFractionDigits: d });
+    const argent = (v) => v.toLocaleString(langue, { style: "currency", currency: h.config?.currency ?? "EUR" });
+    const titre = `<span class="titre">${esc(this._c.titre)}</span>`;
+    const message = (t) => { carte.innerHTML = `<div class="haut">${titre}</div><div class="note">${t}</div>`; };
+    if (!pieces.length) return message("Aucun module de chauffage trouvé. Indique tes capteurs avec « pieces » dans le YAML de la carte.");
+    if (this._erreur && !this._stats) return message(`Impossible de lire les statistiques : ${esc(this._erreur)}`);
+    if (!this._stats) return message("Chargement…");
+
+    const lignes = this._calculer(pieces), j = this._jour, prix = this._prix() !== null;
+    const totaux = Array.from({ length: this._c.jours }, (_, i) => lignes.reduce((s, p) => s + p.kwh[i], 0));
+    const euros = lignes.reduce((s, p) => s + p.euros[j], 0);
+    const watts = lignes.reduce((s, p) => s + p.watts, 0);
+    const jour = (i) => { const d = new Date(); d.setHours(12, 0, 0, 0); d.setDate(d.getDate() - i); return d; };
+    const long = (i) => (i === 0 ? "Aujourd'hui" : i === 1 ? "Hier" : jour(i).toLocaleDateString(langue, { weekday: "long", day: "numeric", month: "long" }).replace(/^./, (x) => x.toUpperCase()));
+    const court = (i) => (i === 0 ? "Auj." : jour(i).toLocaleDateString(langue, { weekday: "short" }).replace(".", ""));
+    const max = Math.max(...totaux, 0.1);
+    const tri = [...lignes].sort((a, b) => b.kwh[j] - a.kwh[j] || a.nom.localeCompare(b.nom, langue));
+    const maxPiece = Math.max(tri[0].kwh[j], 0.01);
+    const muets = lignes.filter((p) => p.muet);
+
+    carte.innerHTML = `
+      <div class="haut">${titre}${lignes.some((p) => p.puissance.length) ? `<span class="direct">${watts >= 5 ? "<i></i>" : ""}${watts >= 5 ? `${nb(watts, 0)} W en ce moment` : "Rien ne chauffe"}</span>` : ""}</div>
+      <div class="total"><span class="kwh">${nb(totaux[j])}<small>kWh</small></span>${prix ? `<span class="euros">${argent(euros)}</span>` : ""}</div>
+      <div class="quand">${long(j)}</div>
+      <div class="jours">${totaux.map((v, i) => `<button class="jour" data-jour="${i}" aria-pressed="${i === j}" aria-label="${esc(long(i))} : ${nb(v)} kWh">
+        <div class="zone"><b>${nb(v, v >= 100 || this._c.jours > 7 ? 0 : 1)}</b><span style="height:${((v / max) * 62).toFixed(1)}px"></span></div><em>${esc(court(i))}</em></button>`).reverse().join("")}</div>
+      <div class="pieces">${tri.map((p) => `<button class="piece" data-info="${p.energie[0]}">
+        <span class="nom"><span>${esc(p.nom)}</span>${p.estime ? "<small>estimé</small>" : ""}${p.watts >= 5 ? `<ha-icon icon="mdi:fire" title="Chauffe en ce moment"></ha-icon>` : ""}</span>
+        <span class="val">${nb(p.kwh[j])} kWh${prix ? `<small>${argent(p.euros[j])}</small>` : ""}</span>
+        <span class="piste"><span style="width:${((p.kwh[j] / maxPiece) * 100).toFixed(1)}%"></span></span></button>`).join("")}</div>
+      ${muets.length ? `<div class="note">Pas de mesure en ce moment : ${muets.map((p) => esc(p.nom) + (p.energie.length > 1 ? ` (${p.muet} sur ${p.energie.length})` : "")).join(", ")}.</div>` : ""}`;
+  }
+}
+
+if (!customElements.get("la-maison-conso-card")) customElements.define("la-maison-conso-card", LaMaisonConsoCard);
+if (!window.customCards.some((x) => x.type === "la-maison-conso-card")) {
+  window.customCards.push({ type: "la-maison-conso-card", name: "La maison : consommation des chauffages", description: "Consommation du jour en kWh et en euros, par pièce, et 7 derniers jours." });
 }
