@@ -131,6 +131,7 @@ zoom_max: 2.5                       # 1 pour ne jamais agrandir
 | `porte` | aucun | Capteur d'ouverture de la porte d'entrée : apparaît dans la ligne « Ouvert : … » quand elle est ouverte |
 | `garage` | aucun | Capteur d'ouverture du garage : apparaît dans la ligne « Ouvert : … » quand il est ouvert |
 | `dessiner_portes` | `false` | `true` dessine en plus la porte d'entrée (qui pivote) et la porte de garage (qui s'enroule) sous la maison |
+| `ligne_ouvertures` | `true` | `false` masque la ligne « Ouvert : … » en haut de la carte ; « Ouverte » reste affiché dans les pièces |
 | `tout_eteindre` | `all` | Lumières coupées par le bouton, ou `false` |
 | `alertes` | `true` | Liste « À surveiller » : piles faibles, sondes indisponibles, thermostats en sécurité |
 | `decorations` | `auto` | Guirlande et couronne |

@@ -1,7 +1,7 @@
 /* La maison : carte Home Assistant qui montre la maison en coupe (pièces, lumières, chauffage, caméras, jardin).
    Aucune dépendance, aucune requête hors de Home Assistant. Tout se règle dans le YAML de la carte :
    voir le README du dépôt. Licence MIT ; polices Caveat et Bricolage Grotesque sous licence SIL OFL 1.1. */
-const VERSION = "1.11.0";
+const VERSION = "1.12.0";
 // Dossier d'où la carte est chargée (HACS ou /config/www) : la police est cherchée à côté.
 const ICI = new URL(".", import.meta.url).href;
 const DEFAUT = {
@@ -15,6 +15,7 @@ const DEFAUT = {
   porte: null,
   garage: null,
   dessiner_portes: false,
+  ligne_ouvertures: true,
   style_rdc: "compact",
   colonnes: 4,
   guirlandes: [],
@@ -90,6 +91,7 @@ function normaliser(cfg) {
     porte: entite(c.porte, "porte"),
     garage: entite(c.garage, "garage"),
     dessiner_portes: c.dessiner_portes === true,
+    ligne_ouvertures: c.ligne_ouvertures !== false,
     style_rdc: choix("style_rdc", ["compact", "grand"]),
     colonnes: (() => {
       const n = Number(c.colonnes);
@@ -1040,7 +1042,7 @@ class LaMaisonCard extends HTMLElement {
       porte.setAttribute("aria-label", `Porte d'entrée ${porteOuverte ? "ouverte" : "fermée"}`);
     }
     this._majAlarme();
-    this._maj(r.getElementById("ouverts"), ouverts.length ? "Ouvert : " + esc(ouverts.join(", ")) : "");
+    this._maj(r.getElementById("ouverts"), c.ligne_ouvertures && ouverts.length ? "Ouvert : " + esc(ouverts.join(", ")) : "");
     const ardoise = r.getElementById("ardoise"), panneau = r.getElementById("panneau");
     if (ardoise) {
       const s = this._etat(c.repas), plat = String(s?.state ?? "").trim();
