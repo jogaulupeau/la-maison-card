@@ -1,7 +1,7 @@
 /* La maison : carte Home Assistant qui montre la maison en coupe (pièces, lumières, chauffage, caméras, jardin).
    Aucune dépendance, aucune requête hors de Home Assistant. Tout se règle dans le YAML de la carte :
    voir le README du dépôt. Licence MIT ; polices Caveat et Bricolage Grotesque sous licence SIL OFL 1.1. */
-const VERSION = "1.13.0";
+const VERSION = "1.13.1";
 // Dossier d'où la carte est chargée (HACS ou /config/www) : la police est cherchée à côté.
 const ICI = new URL(".", import.meta.url).href;
 const DEFAUT = {
@@ -1343,7 +1343,7 @@ class LaMaisonConsoCard extends HTMLElement {
       const kwh = Array(n).fill(0), euros = Array(n).fill(0);
       const ajouter = (v, date) => {
         const i = rang.get(cleJour(date));
-        if (i === undefined || !(v > 0)) return;
+        if (i === undefined || !Number.isFinite(v)) return;
         v *= p.coefficient;
         kwh[i] += v; euros[i] += v * tarif(date);
       };
@@ -1352,8 +1352,10 @@ class LaMaisonConsoCard extends HTMLElement {
         for (const l of lignes) ajouter(l.change, new Date(l.start));
         // Depuis la dernière heure enregistrée : écart entre le compteur et la dernière statistique.
         const fin = lignes[lignes.length - 1]?.state, direct = this._kwh(id);
-        if (typeof fin === "number" && direct !== null) ajouter(direct >= fin ? direct - fin : direct, maintenant);
+        // Certains modules reculent de 0,001 kWh : comme Home Assistant, seule une chute de plus de 10 % est une remise à zéro.
+        if (typeof fin === "number" && direct !== null) ajouter(direct < fin * 0.9 ? direct : direct - fin, maintenant);
       }
+      for (let i = 0; i < n; i++) { kwh[i] = Math.max(0, kwh[i]); euros[i] = Math.max(0, euros[i]); }
       const watts = p.puissance.reduce((s, id) => {
         const st = this._hass.states[id], v = parseFloat(st?.state);
         return s + (isNaN(v) ? 0 : v * (st.attributes.unit_of_measurement === "kW" ? 1000 : 1));
