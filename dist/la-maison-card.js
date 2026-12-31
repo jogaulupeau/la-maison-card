@@ -1,7 +1,7 @@
 /* La maison : carte Home Assistant qui montre la maison en coupe (pièces, lumières, chauffage, caméras, jardin).
    Aucune dépendance, aucune requête hors de Home Assistant. Tout se règle dans le YAML de la carte :
    voir le README du dépôt. Licence MIT ; polices Caveat et Bricolage Grotesque sous licence SIL OFL 1.1. */
-const VERSION = "1.13.1";
+const VERSION = "1.14.0";
 // Dossier d'où la carte est chargée (HACS ou /config/www) : la police est cherchée à côté.
 const ICI = new URL(".", import.meta.url).href;
 const DEFAUT = {
@@ -19,6 +19,7 @@ const DEFAUT = {
   style_rdc: "compact",
   colonnes: 4,
   guirlandes: [],
+  escalier: [],
   alarme: null,
   repas: null,
   ardoise: "auto",
@@ -99,6 +100,12 @@ function normaliser(cfg) {
       return n;
     })(),
     guirlandes: [].concat(c.guirlandes ?? []).filter((x) => x !== null && x !== false).map((e) => entite(e, "guirlandes")),
+    escalier: [].concat(c.escalier ?? []).filter((x) => x !== null && x !== false && x !== "").map((x) => {
+      const o = typeof x === "object" ? x : { lumiere: x };
+      const lumiere = entite(o.lumiere, "escalier");
+      if (!lumiere) throw new Error("escalier : il manque « lumiere ».");
+      return { nom: String(o.nom ?? "Escalier"), lumiere };
+    }),
     alarme: (() => {
       const e = entite(c.alarme === false ? null : c.alarme, "alarme");
       if (e && !e.startsWith("alarm_control_panel.")) throw new Error(`alarme : « ${e} » doit commencer par alarm_control_panel.`);
@@ -186,6 +193,15 @@ function guirlande(x1, y1, x2, y2, n, decalage) {
   }
   return `<path d="${fil}" fill="none" stroke="#173322" stroke-width="1.2"/>${ampoules}`;
 }
+
+/* Fenêtre ronde du toit, allumée par les lumières de l'escalier et du palier. En décembre, la couronne l'entoure. */
+const oeilDeBoeuf = (noel) => `<svg viewBox="0 0 48 48" width="48" height="48" aria-hidden="true">
+  <circle class="oeil-halo" cx="24" cy="24" r="23"/>
+  <circle class="oeil-vitre" cx="24" cy="24" r="14"/>
+  <path class="oeil-marches" d="M15.5 30.5h4.25v-4.25h4.25v-4.25h4.25v-4.25h4.25" fill="none" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round"/>
+  ${noel ? `<circle cx="24" cy="24" r="15.5" fill="none" stroke="#2f6b3a" stroke-width="5"/>
+  <circle cx="13" cy="14" r="1.7" fill="#ff5a5a"/><circle cx="35.5" cy="15" r="1.7" fill="#ff5a5a"/><circle cx="9" cy="28" r="1.7" fill="#ff5a5a"/><circle cx="38.5" cy="29" r="1.7" fill="#ff5a5a"/>
+  <path d="M24 39.5l-6 4v-6.5zM24 39.5l6 4v-6.5z" fill="#d93a3a"/>` : `<circle cx="24" cy="24" r="14" fill="none" stroke="#f0d9c8" stroke-width="3"/>`}</svg>`;
 
 /* Couche de neige qui suit les deux pans du toit, avec un bord inférieur ondulé. */
 function neige() {
@@ -275,6 +291,16 @@ button{font:inherit;color:inherit;border:0;cursor:pointer;-webkit-tap-highlight-
 .toit-btn .toit{width:100%;margin:0}
 button:focus-visible{outline:2px solid #ffd27a;outline-offset:2px}
 .toit-btn:focus-visible{outline:2px solid #ffd27a;outline-offset:2px;border-radius:4px}
+.oeil{position:absolute;left:50%;top:20px;width:48px;height:48px;margin-left:-24px;padding:0;border-radius:24px;background:transparent;touch-action:manipulation;-webkit-touch-callout:none;user-select:none;-webkit-user-select:none;transition:transform .12s}
+.oeil svg{display:block}
+.oeil:active{transform:scale(.93)}
+.oeil-halo{fill:#ffd27a;opacity:0;transition:opacity .7s}
+.oeil-vitre{fill:#17264a;transition:fill .7s}
+.oeil-marches{stroke:#6f82b8;transition:stroke .7s}
+.oeil.on .oeil-halo{opacity:calc(.1 + var(--halo,.6) * .35)}
+.oeil.on .oeil-vitre{fill:var(--fond,#ffd27a)}
+.oeil.on .oeil-marches{stroke:#2b1c02}
+.oeil.on.sombre .oeil-marches{stroke:#ffe9bd}
 .toit .ampoule circle{transition:fill .5s,opacity .5s}
 .toit.guirlande-off .ampoule{animation:none;opacity:1}
 .toit.guirlande-off .ampoule circle:first-child{opacity:0}
@@ -614,13 +640,13 @@ class LaMaisonCard extends HTMLElement {
     // Appui long sur une ampoule : curseur d'intensité.
     const fin = () => clearTimeout(this._long);
     root.addEventListener("pointerdown", (ev) => {
-      const b = ev.target.closest('.rond[data-toggle^="light."]');
-      if (!b) return;
+      const b = ev.target.closest('.rond[data-toggle^="light."], #oeil');
+      if (!b || (b.id === "oeil" && !this._variables().length)) return;
       fin();
       this._long = setTimeout(() => { this._appuiLong = true; this._ouvrirCurseur(b); }, 500);
     });
     ["pointerup", "pointercancel", "pointerleave"].forEach((t) => root.addEventListener(t, fin, true));
-    root.addEventListener("contextmenu", (ev) => { if (ev.target.closest(".rond")) ev.preventDefault(); });
+    root.addEventListener("contextmenu", (ev) => { if (ev.target.closest(".rond, #oeil")) ev.preventDefault(); });
     root.addEventListener("input", (ev) => {
       if (ev.target.id !== "f-curseur") return;
       root.getElementById("f-val").textContent = ev.target.value + " %";
@@ -650,7 +676,7 @@ class LaMaisonCard extends HTMLElement {
       st.textContent = `@font-face{font-family:"${famille}";src:url("${url.replace(/["\\]/g, "")}") format("woff2");font-weight:700;font-display:swap}`;
       document.head.appendChild(st);
     }
-    const couronne = noel
+    const couronne = c.escalier.length ? "" : noel
       ? `<circle cx="183" cy="43" r="11" fill="#17264a" stroke="#2f6b3a" stroke-width="5"/>
          <circle cx="176" cy="36" r="1.6" fill="#ff5a5a"/><circle cx="191" cy="38" r="1.6" fill="#ff5a5a"/><circle cx="179" cy="51" r="1.6" fill="#ff5a5a"/>
          <path d="M183 53l-6 4v-6zM183 53l6 4v-6z" fill="#d93a3a"/>`
@@ -702,7 +728,8 @@ class LaMaisonCard extends HTMLElement {
       <svg class="toit" id="toit" viewBox="0 0 366 66" preserveAspectRatio="none" aria-hidden="true">
         <g class="fumee" fill="#c9d2ea"><circle cx="293" cy="2" r="4"/><circle cx="293" cy="2" r="4"/><circle cx="293" cy="2" r="4"/></g>
         <rect x="280" y="6" width="26" height="46" fill="#8d4f40"/><path d="M0 66L183 4L366 66Z" fill="#b2604a"/>
-        ${neige()}${couronne}${deco}</svg>${noel && c.guirlandes.length ? "</button>" : ""}</div>
+        ${neige()}${couronne}${deco}</svg>${noel && c.guirlandes.length ? "</button>" : ""}
+        ${c.escalier.length ? `<button class="oeil" id="oeil">${oeilDeBoeuf(noel)}</button>` : ""}</div>
       <div class="murs">${vide}${etage}${rdc}${porte}</div>
       <div class="jardin">${c.repas ? `<button class="ardoise" id="ardoise" hidden><span class="quand">Ce soir</span><span class="plat" id="plat"></span></button>` : ""}${lampes}${cameras}
         ${c.alertes ? `<div class="alertes" id="alertes"></div>` : ""}
@@ -838,10 +865,11 @@ class LaMaisonCard extends HTMLElement {
   }
 
   _ouvrirCurseur(b) {
-    const r = this.shadowRoot, id = b.dataset.toggle;
-    const pct = this._allume(id) ? Math.max(1, Math.round(this._intensite(id) * 100)) : 50;
-    this._curseurPour = id;
-    r.getElementById("f-titre").textContent = b.getAttribute("aria-label");
+    const r = this.shadowRoot, ids = b.id === "oeil" ? this._variables() : [b.dataset.toggle];
+    const id = ids.find((e) => this._allume(e));
+    const pct = id ? Math.max(1, Math.round(this._intensite(id) * 100)) : 50;
+    this._curseurPour = ids.length > 1 ? ids : ids[0];
+    r.getElementById("f-titre").textContent = b.id === "oeil" ? "Lumière escalier" : b.getAttribute("aria-label");
     r.getElementById("f-curseur").value = pct;
     r.getElementById("f-val").textContent = pct + " %";
     r.getElementById("feuille").hidden = false;
@@ -905,6 +933,23 @@ class LaMaisonCard extends HTMLElement {
     return b === undefined || b === null ? 1 : Math.max(0, Math.min(1, b / 255));
   }
 
+  /* Lumières de l'escalier dont l'intensité se règle (un relais ne sait qu'allumer et éteindre). */
+  _variables() {
+    return this._c.escalier.map((x) => x.lumiere).filter((id) => id.startsWith("light.")
+      && (this._etat(id)?.attributes?.supported_color_modes ?? []).some((m) => !["onoff", "unknown"].includes(m)));
+  }
+
+  /* Couleur d'une lumière selon son intensité : de la braise sombre (très faible) au jaune vif (pleine puissance). */
+  _eclairer(el, intensite) {
+    const t = Math.pow(intensite, 0.8);
+    const c = [[70, 44, 22], [255, 210, 122]].reduce((a, b) => a.map((v, k) => Math.round(v + (b[k] - v) * t)));
+    el.style.setProperty("--fond", `rgb(${c.join(",")})`);
+    el.style.setProperty("--halo", (0.04 + 0.56 * t).toFixed(2));
+    // Texte clair sur fond sombre, foncé sur fond clair : on bascule là où les deux se lisent aussi bien.
+    const lum = c.map((v) => { v /= 255; return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; });
+    el.classList.toggle("sombre", 0.2126 * lum[0] + 0.7152 * lum[1] + 0.0722 * lum[2] < 0.19);
+  }
+
   _maj(el, html) { if (el._v !== html) { el._v = html; el.innerHTML = html; } }
 
   _phase() {
@@ -941,7 +986,7 @@ class LaMaisonCard extends HTMLElement {
 
     const ext = this._etat(c.exterieur)?.state;
     this._maj(r.getElementById("ext"), `${deg(ext)} dehors`);
-    const allumees = pieces.filter((p) => this._allume(p.lumiere)).map((p) => {
+    const allumees = [...pieces, ...c.escalier].filter((p) => this._allume(p.lumiere)).map((p) => {
       const i = this._intensite(p.lumiere);
       return esc(i < 0.99 ? `${p.nom} ${Math.max(1, Math.round(i * 100))} %` : p.nom);
     });
@@ -995,14 +1040,7 @@ class LaMaisonCard extends HTMLElement {
       }
       if (p.page) el.querySelector(".lien").setAttribute("aria-label", `Ouvrir la page ${p.nom}${four ? ", four en marche" : ""}${linge ? ", lave-linge en marche" : ""}${tele ? ", télé allumée" : ""}${musique ? ", musique en cours" : ""}`);
       if (allume) {
-        // De la braise sombre (très faible) au jaune vif (pleine puissance).
-        const t = Math.pow(this._intensite(p.lumiere), 0.8);
-        const c = [[70, 44, 22], [255, 210, 122]].reduce((a, b) => a.map((v, k) => Math.round(v + (b[k] - v) * t)));
-        el.style.setProperty("--fond", `rgb(${c.join(",")})`);
-        el.style.setProperty("--halo", (0.04 + 0.56 * t).toFixed(2));
-        // Texte clair sur fond sombre, foncé sur fond clair : on bascule là où les deux se lisent aussi bien.
-        const lum = c.map((v) => { v /= 255; return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; });
-        el.classList.toggle("sombre", 0.2126 * lum[0] + 0.7152 * lum[1] + 0.0722 * lum[2] < 0.19);
+        this._eclairer(el, this._intensite(p.lumiere));
       } else el.classList.remove("sombre");
       const val = el.querySelector(".val");
       if (val) this._maj(val, deg(a.current_temperature) + (flamme ? '<ha-icon icon="mdi:fire" aria-label="Chauffe"></ha-icon>' : ""));
@@ -1019,6 +1057,14 @@ class LaMaisonCard extends HTMLElement {
       toit.classList.toggle("guirlande-off", !allumees);
       bouton.setAttribute("aria-pressed", allumees);
       bouton.setAttribute("aria-label", `Guirlandes ${allumees ? "allumées" : "éteintes"}, appuyer pour les ${allumees ? "éteindre" : "allumer"}`);
+    }
+    const oeil = r.getElementById("oeil");
+    if (oeil) {
+      const ids = c.escalier.map((x) => x.lumiere).filter((e) => this._allume(e));
+      oeil.classList.toggle("on", ids.length > 0);
+      if (ids.length) this._eclairer(oeil, Math.max(...ids.map((e) => this._intensite(e))));
+      oeil.setAttribute("aria-pressed", ids.length > 0);
+      oeil.setAttribute("aria-label", `Lumière escalier ${ids.length ? "allumée" : "éteinte"}, appuyer pour ${ids.length ? "éteindre" : "allumer"}`);
     }
     toit.classList.toggle("chauffe", chauffe);
     toit.classList.toggle("gel", ext !== undefined && !isNaN(parseFloat(ext)) && parseFloat(ext) <= 0);
@@ -1084,6 +1130,11 @@ class LaMaisonCard extends HTMLElement {
       const liste = this._c.guirlandes, allumees = liste.some((e) => this._allume(e));
       this._hass.callService("homeassistant", allumees ? "turn_off" : "turn_on", { entity_id: liste });
       navigator.vibrate?.(15);
+      return;
+    }
+    if (b.id === "oeil") {
+      const ids = this._c.escalier.map((x) => x.lumiere), allumee = ids.some((e) => this._allume(e));
+      this._hass.callService("homeassistant", allumee ? "turn_off" : "turn_on", { entity_id: ids });
       return;
     }
     if (b.id === "ardoise" || b.id === "f-recette") { this._ouvrirRecette(); return; }

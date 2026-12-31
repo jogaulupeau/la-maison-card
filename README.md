@@ -22,6 +22,7 @@ Aucune dépendance, aucune requête hors de Home Assistant.
 - **Lave-linge** : quand il tourne, l'eau clapote en bas de la fenêtre, des bulles montent et un petit tambour tourne dans le coin. À activer avec `lave_linge` dans la pièce.
 - **Ciel** : jour, aube et nuit étoilée, nuages, pluie, neige, orage, brouillard. Le toit se couvre de neige quand il gèle, et la cheminée fume quand une pièce chauffe.
 - **Jardin** : caméras qui pulsent quand un détecteur se déclenche, lampadaires, et le repas du soir : un petit panneau d'ardoise entre les lampadaires sur téléphone (un appui l'affiche en grand), une grande ardoise sur PC et tablette.
+- **Escalier et palier** : la fenêtre ronde du toit s'allume avec leurs lumières, sans prendre la place d'une pièce. Un appui allume ou éteint tout. À activer avec `escalier`.
 - **Décembre** : guirlande sur le toit et couronne. Si tu indiques tes vraies guirlandes, celle du toit suit leur état et un appui sur le toit les allume ou les éteint.
 - **Grand écran** : sur PC ou tablette, la carte s'agrandit et place le jardin à droite de la maison.
 - **« Tout éteindre »** demande un second appui pour confirmer.
@@ -110,6 +111,11 @@ porte: binary_sensor.porte_entree   # dessine la porte d'entrée, qui s'ouvre av
 garage: binary_sensor.porte_garage  # dessine la porte du garage, qui s'enroule à l'ouverture
 alarme: alarm_control_panel.alarmo  # bouton d'activation à côté de « Tout éteindre »
 guirlandes: [switch.guirlande_facade, light.sapin]   # un appui sur le toit les allume ou les éteint
+escalier:                           # la fenêtre ronde du toit s'allume avec ces lumières
+  - nom: Palier
+    lumiere: light.palier
+  - nom: Escalier
+    lumiere: light.escalier
 tout_eteindre: all                  # all, une liste de lumières, ou false pour masquer le bouton
 alertes: true
 decorations: auto                   # auto (décembre), on ou off
@@ -127,6 +133,7 @@ zoom_max: 2.5                       # 1 pour ne jamais agrandir
 | `repas` | aucun | Capteur dont la valeur s'affiche sur l'ardoise. S'il a un attribut `url`, un appui ouvre ce lien |
 | `ardoise` | `auto` | Où montrer le repas : `panneau` (petit panneau entre les lampadaires, un appui l'agrandit), `haut` ou `bas` du jardin (grande ardoise). `auto` : panneau sur téléphone, grande ardoise en haut sur grand écran |
 | `guirlandes` | aucune | Tes vraies guirlandes (prises, lumières…) : la guirlande du toit suit leur état, et un appui sur le toit les allume ou les éteint toutes. Visible quand les décorations sont affichées |
+| `escalier` | aucune | Lumières de l'escalier et du palier : une entité, une liste d'entités, ou une liste `nom` et `lumiere` (le nom sert à la ligne « Allumé : … »). La fenêtre ronde du toit s'allume dès que l'une est allumée ; un appui les éteint toutes, ou les allume toutes si tout est éteint. Si l'une a un variateur, un appui long règle son intensité |
 | `alarme` | aucune | Entité `alarm_control_panel` (Alarmo ou autre) : voir « Alarme » ci-dessous |
 | `porte` | aucun | Capteur d'ouverture de la porte d'entrée : apparaît dans la ligne « Ouvert : … » quand elle est ouverte |
 | `garage` | aucun | Capteur d'ouverture du garage : apparaît dans la ligne « Ouvert : … » quand il est ouvert |
